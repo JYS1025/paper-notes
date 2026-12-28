@@ -1,0 +1,31 @@
+/* Apple Human Interface Guidelines 기준값.
+   글자: Typography > macOS built-in text styles / iOS, iPadOS Large(default)
+   누르는 영역: Accessibility > Mac 28pt, iPad 44pt
+   재질: Materials > 조작 층(사이드바, 툴바, 도구 막대)에만 유리 재질 */
+:root {
+  color-scheme: light dark;
+  font-family: -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', sans-serif;
+  --blue: light-dark(#0088ff, #0091ff); --blue-text: light-dark(#0064d2, #5eb0ff); --red: light-dark(#d70015, #ff6961);
+  --label: light-dark(#000, #fff); --label2: light-dark(#3c3c43cc, #ebebf5b8); --label3: light-dark(#3c3c4399, #ebebf58c);
+  --separator: light-dark(#3c3c4336, #54545899); --fill: light-dark(#78788024, #7878805c); --fill2: light-dark(#7878803d, #7878807a);
+  --bg: light-dark(#fff, #1c1c1e); --bg2: light-dark(#f2f2f7, #2c2c2e); --desk: light-dark(#e9e9ee, #141416);
+  --glass: light-dark(#fafafcb8, #2a2a2dbf); --glass-edge: light-dark(#ffffffcc, #ffffff24); --glass-shadow: light-dark(#0000001f, #00000080);
+  --hl-key: light-dark(#ffe066, #7a6200); --hl-method: light-dark(#a8e6a1, #245c2a); --hl-result: light-dark(#a7d3ff, #1d4b78); --hl-question: light-dark(#ffb3cc, #7a2a48);
+
+  /* Mac 기준 */
+  --title1: 700 22px/26px var(--ui); --title2: 700 17px/22px var(--ui); --title3: 600 15px/20px var(--ui);
+  --headline: 700 13px/18px var(--ui); --body: 400 13px/18px var(--ui); --callout: 400 12px/16px var(--ui); --sub: 400 11px/14px var(--ui);
+  --ui: -apple-system, BlinkMacSystemFont, system-ui, 'Apple SD Gothic Neo', sans-serif;
+  --serif: 'New York', ui-serif, 'Iowan Old Style', Georgia, 'AppleMyungjo', serif;
+  --read: 16px/1.65; --hit: 28px; --bar: 52px; --pad: 20px; --icon: 17px; --row: 32px;
+}
+/* 손가락으로 누르는 기기: iPad 기준 */
+@media (pointer: coarse) {
+  :root {
+    --title1: 700 28px/34px var(--ui); --title2: 700 22px/28px var(--ui); --title3: 600 20px/25px var(--ui);
+    --headline: 600 17px/22px var(--ui); --body: 400 17px/22px var(--ui); --callout: 400 16px/21px var(--ui); --sub: 400 13px/18px var(--ui);
+    --read: 18px/1.65; --hit: 44px; --bar: 60px; --icon: 21px; --row: 44px;
+  }
+}
+@media (prefers-contrast: more) { :root { --label2: light-dark(#000000d9, #ffffffe6); --label3: light-dark(#000000b3, #ffffffbf); --separator: light-dark(#00000080, #ffffff80); --glass: light-dark(#fff, #1c1c1e); } }
+@media (prefers-reduced-transparency: reduce) { :root { --glass: light-dark(#f7f7fa, #262629); } }
