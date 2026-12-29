@@ -8,10 +8,9 @@ struct NotePanel: View {
     ScrollViewReader { scroll in
       ScrollView {
         VStack(alignment: .leading, spacing: 0) {
-          Text("핵심 노트").font(.title2)
-          if !desk.note.rows.isEmpty { Text(desk.counts).font(.callout12).foregroundStyle(Theme.label2).padding(.top, 2) }
+          if !desk.note.rows.isEmpty { Text(desk.counts).font(.callout12).foregroundStyle(Theme.label2) }
           NoteList(desk: desk, by: .paper, translated: false, wide: false, inset: 8)
-        }.padding(.horizontal, 16).padding(.vertical, 14).frame(maxWidth: .infinity, alignment: .leading)
+        }.padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 14).frame(maxWidth: .infinity, alignment: .leading)
       }
       .overlay { NoteEmpty(desk: desk) }
       .onChange(of: desk.current) { if let c = desk.current { withAnimation { scroll.scrollTo(c, anchor: .center) } } }

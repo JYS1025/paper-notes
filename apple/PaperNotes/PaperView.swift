@@ -42,7 +42,12 @@ struct PaperView: View {
     } leading: {
       if let r = desk.active { PaperSidebar(desk: desk, reader: r).id(r.file.id) } else { Color.clear }
     } trailing: {
-      if desk.mode == .links { GraphPanel(pick: $picked, center: id) { model.open($0) } } else { NotePanel(desk: desk) }
+      if desk.mode == .links { GraphPanel(pick: $picked, center: id) { model.open($0) } } else {
+        VStack(spacing: 0) {
+          Pill(label: "옆 패널", options: Desk.Panel.allCases.map { ($0, $0.rawValue) }, value: $desk.panel, wide: true).padding(10)
+          switch desk.panel { case .note: NotePanel(desk: desk); case .summary: SummaryPanel(desk: desk, id: paper.id, kept: paper.keptHere); case .ask: AskPanel(desk: desk, id: paper.id, kept: paper.keptHere) }
+        }
+      }
     }
     .onChange(of: langs, initial: true) { desk.keep(langs) }
     .alert("쪽으로 이동", isPresented: $desk.asksPage) {

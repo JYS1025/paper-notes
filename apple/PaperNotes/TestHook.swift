@@ -8,10 +8,14 @@ import PDFKit
 @MainActor enum TestHook {
   nonisolated static var folder: URL? { ProcessInfo.processInfo.environment["PAPER_DIR"].map { URL(fileURLWithPath: $0) } }
 
+  /// PAPER_AI를 주면 진짜 OpenAI 대신 가짜 서버에 묻는다
+  nonisolated static var site: ChatGPT.Site? { ProcessInfo.processInfo.environment["PAPER_AI"].map { .init($0, api: $0 + "/v1") } }
+  /// 시험할 때는 가짜 Claude Code만 쓴다. 없으면 진짜를 부르지 않게 빈 곳을 가리킨다.
+  nonisolated static var code: ClaudeCode? { ProcessInfo.processInfo.environment["PAPER_DIR"].map { _ in ClaudeCode(binary: URL(filePath: ProcessInfo.processInfo.environment["PAPER_CLAUDE"] ?? "/dev/null/claude")) } }
   static func start() {
     guard let folder else { return }
     NSApp.setActivationPolicy(.accessory)
-    for k in ["filter", "sort", "sideLibrary", "sidePaper", "sideWidth", "noteWidth", "graphWidth"] { UserDefaults.standard.removeObject(forKey: k) }
+    for k in ["filter", "sort", "sideLibrary", "sidePaper", "panel", "aiModel", "aiNotes", "aiEngine", "aiClaudeModel", "aiWelcomed", "sideWidth", "noteWidth", "graphWidth"] { UserDefaults.standard.removeObject(forKey: k) }
     let cmd = folder.appending(path: "cmd"), out = folder.appending(path: "out")
     Task {
       while true {
@@ -148,7 +152,7 @@ import PDFKit
     case "reveal": guard let p = find(a[1]), let k = m.files(of: p.id).flatMap({ (try? m.store.marks(file: $0.id)) ?? [] }).first(where: { $0.quote.contains(a[2]) }) else { return "없음" }; m.reveal(k.id); return "ok"
     case "settings": NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil); try? await Task.sleep(for: .milliseconds(700)); return NSApp.windows.filter(\.isVisible).map(\.title).joined(separator: ", ")
     case "twins": return m.twins.map { "\(m.paper($0.paper)?.title ?? "") ~ \($0.other.title)" }.joined(separator: "\n")
-    case "bundle": if let t = m.twins.first { m.twins.removeFirst(); m.bundle(t.paper, t.other.id, undo: nil) }; return m.notice ?? "ok"
+    case "bundle": if a.count > 2, let from = find(a[1]), let into = find(a[2]) { m.twins = []; m.bundle(from.id, into.id, undo: nil); return m.notice ?? "ok" }; if let t = m.twins.first { m.twins.removeFirst(); m.bundle(t.paper, t.other.id, undo: nil) }; return m.notice ?? "ok"
     case "keep": guard let p = find(a[1]) else { return "없음" }; m.keep([p.id], true); return "ok"
     case "bundle2": guard let p = find(a[1]), let q = find(a[2]) else { return "없음" }; m.notice = nil; m.bundle(p.id, q.id, undo: nil); return m.notice ?? "ok"
     case "separate": guard let p = find(a[1]) else { return "없음" }; m.separate(p.id, undo: nil); return "ok"
@@ -178,6 +182,33 @@ import PDFKit
       guard let w = window(a[1]) else { return "창 없음" }; let q = CGPoint(x: Double(a[2])!, y: w.frame.height - Double(a[3])!)
       func post(_ t: NSEvent.EventType) { if let e = NSEvent.mouseEvent(with: t, location: q, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: t == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) } }
       post(.leftMouseDown); try? await Task.sleep(for: .milliseconds(a.count > 4 ? Int(a[4])! : 70)); post(.leftMouseUp); try? await Task.sleep(for: .milliseconds(350)); return "ok"
+    case "ai":
+      let ai = m.ai; ai.open = { u in Task { _ = try? await URLSession.shared.data(from: u) } }
+      func wait(_ f: () -> Bool) async { for _ in 0..<200 where !f() { try? await Task.sleep(for: .milliseconds(50)) } }
+      switch a[1] {
+      case "signin": ai.signIn(consent: a.count > 2); await wait { !ai.waiting }; return ai.error.isEmpty ? "ok \(ai.login.email) \(ai.isOn) \(ai.modelName)" : ai.error
+      case "signout": await ai.signOut(); return ai.error.isEmpty ? "ok" : ai.error
+      case "state": return "로그인 \(ai.login.isOn) 요금제 \(ai.login.hasPlan) 모델 \(ai.models.map(\.name).joined(separator: ",")) 고른 것 \(ai.model) 알림 \(m.notice ?? "-") 오류 \(ai.error)"
+      case "stop": if let p = find(a[2]) { ai.stop(p.id); await wait { !ai.isWorking(p.id) } }; return "ok"
+      case "erase": if let p = find(a[2]) { ai.erase(p.id) }; return "ok"
+      case "make": guard let p = find(a[2]), let d = Desk.open[p.id] else { return "없음" }; await wait { d.ready }; guard let (l, t) = [Lang.en, .ko].lazy.compactMap({ l in d.note.texts[l].map { (l, $0) } }).first else { return "글 없음" }; ai.summarize(p.id, t, l, notes: ai.notes(of: d)); if a.count > 3 { try? await Task.sleep(for: .milliseconds(Int(a[3])!)); return "만드는 중 \(ai.works[p.id]?.parts.flatMap(\.lines).count ?? -1)줄" }; await wait { !ai.isWorking(p.id) }; fallthrough
+      case "summary":
+        guard let p = find(a[2]) else { return "없음" }; ai.load(p.id); var out = ai.works[p.id]?.error.map { "오류 " + $0.text + "\n" } ?? ""; guard let s = ai.saved[p.id] else { return out + "요약 없음" }
+        for part in s.parts { out += "[\(part.title)]\n"; for l in part.lines { let ids: [String] = l.proofs.map { String($0.n) }; out += "- \(l.text) <\(ids.joined(separator: ","))>\n" } }
+        return out + "\(s.model) \(s.lang.rawValue) 자름 \(s.cut)"
+      case "engine": ai.engine = a[2] == "claude" ? .claude : .chatgpt; if a.count > 3 { ai.claudeModel = a[3] }; if ai.engine == .claude { await ai.checkClaude() }; return "\(ai.engine.rawValue) \(ai.isOn) \(ai.claude.map { "\($0)" } ?? "-")"
+      case "notes": ai.sendsNotes = a[2] == "1"; return "\(ai.sendsNotes)"
+      case "ask": guard let p = find(a[2]), let d = Desk.open[p.id] else { return "없음" }; await wait { d.ready }; guard let (l, t) = d.source else { return "글 없음" }; ai.ask(p.id, a[3], quote: d.quote, t, l, notes: ai.notes(of: d)); d.quote = nil; if a.count > 4 { try? await Task.sleep(for: .milliseconds(Int(a[4])!)); return "받는 중 \(ai.answers[p.id]?.text.count ?? -1)자" }; await wait { !ai.isAsking(p.id) }; fallthrough
+      case "talk": guard let p = find(a[2]) else { return "없음" }; ai.loadTalk(p.id); var out = ai.answers[p.id]?.error.map { "오류 " + $0.text + "\n" } ?? ""; for t in ai.talks[p.id]?.turns ?? [] { let ids: [String] = t.proofs.map { String($0.n) }; out += "\(t.who.rawValue)\(t.by.map { "[" + $0 + "]" } ?? "")\(t.stopped ? "(멈춤)" : ""): \(t.quote.map { "«" + $0.prefix(40) + "» " } ?? "")\(t.text.replacing("\n", with: " ⏎ ")) <\(ids.joined(separator: ","))>\n" }; return out.isEmpty ? "대화 없음" : out
+      case "hush": if let p = find(a[2]) { ai.hush(p.id); await wait { !ai.isAsking(p.id) } }; return "ok"
+      case "forget": if let p = find(a[2]) { ai.forget(p.id) }; return "ok"
+      case "quote": guard let p = find(a[2]), let d = Desk.open[p.id] else { return "없음" }; return "\(d.panel.rawValue) \(d.quote ?? "-")"
+      case "goto": guard let p = find(a[2]), let d = Desk.open[p.id], let k = ai.talks[p.id], let q = k.turns.last?.proofs.first else { return "근거 없음" }; d.show(q, from: k.lang); try? await Task.sleep(for: .milliseconds(900)); return "\(d.lang.rawValue) \(d.active.map { $0.page + 1 } ?? 0)쪽 밝힌 곳 \(d.active?.flashing ?? 0) | \(q.text.prefix(50))"
+      case "proof": guard let p = find(a[2]), let d = Desk.open[p.id], let s = ai.saved[p.id] else { return "없음" }; let l = s.parts.flatMap(\.lines)[Int(a[3])!]; guard let q = l.proofs.first else { return "근거 없음" }; d.show(q, from: s.lang); try? await Task.sleep(for: .milliseconds(900))
+        var at: [String] = []; for l in d.shown { if let x = d.readers[l]?.spot()?.spot { at.append("\(l.rawValue) \(x.page + 1)쪽 y\(Int(x.y))") } }
+        return d.mode.rawValue + " " + at.joined(separator: " / ") + " 밝힌 곳 \(d.active?.flashing ?? 0) | " + String(q.text.prefix(60))
+      default: return "모르는 명령"
+      }
     case "quit": DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }; return "ok"
     case "pid": return "\(ProcessInfo.processInfo.processIdentifier)"
     case "away": NSApp.hide(nil); return "ok"
@@ -198,6 +229,26 @@ import PDFKit
       guard let i = top.items.firstIndex(where: { $0.title.hasPrefix(a[2]) }) else { return "항목 없음" }
       top.performActionForItem(at: i); return "ok"
     case "tabs": return m.tabs.map { (m.tab == $0 ? "*" : "") + String(m.paper($0)?.title.prefix(18) ?? "?") }.joined(separator: " | ") + " / 살아 있는 화면 \(m.desks.count) / 닫은 탭 \(m.closed.count)"
+    case "lines": // 쪽마다 줄을 골라 표시를 많이 만든다
+      guard let p = find(a[1]), let r = Desk.open[p.id]?.active, let doc = r.view.document else { return "안 열림" }; var made = 0; let want = Int(a[2])!
+      for n in 0..<doc.pageCount { for y in stride(from: 640.0, to: 120, by: -90) where made < want { if let page = doc.page(at: n), let s = page.selectionForLine(at: CGPoint(x: 250, y: y)), (s.string ?? "").count > 30 { r.view.setCurrentSelection(s, animate: false); r.settle(); r.paint(Pen.highlights[made % Pen.highlights.count]); made += 1; try? await Task.sleep(for: .milliseconds(25)) } } }
+      return "\(made)"
+    case "blink": // 오른쪽 판에서 작은 것 하나(메모 보내기의 체크 표시)가 바뀔 때 드는 시간을 잰다
+      guard let w = window(a[1]) else { return "창 없음" }; let clock = ContinuousClock(), was = m.ai.sendsNotes; var took: [Double] = []
+      for k in 0..<Int(a[2])! { try? await Task.sleep(for: .milliseconds(20)); let t = clock.now; m.ai.sendsNotes = k % 2 == 0; await Task.yield(); w.updateConstraintsIfNeeded(); w.layoutIfNeeded(); w.displayIfNeeded(); CATransaction.flush(); took.append((clock.now - t) / .milliseconds(1)) }
+      m.ai.sendsNotes = was; let o = took.sorted(); return "작은 변화 \(o.count)번, 가운데 \(o[o.count / 2].formatted(.number.precision(.fractionLength(1))))ms, 느린 5% \(o[o.count * 95 / 100].formatted(.number.precision(.fractionLength(1))))ms, 가장 느림 \(o.last!.formatted(.number.precision(.fractionLength(1))))ms"
+    case "roll": // 오른쪽 판을 트랙패드로 굴린 것처럼 움직이며 한 번에 걸린 시간을 잰다
+      guard let w = window(a[1]), let root = w.contentView else { return "창 없음" }; var all: [NSScrollView] = []
+      func walk(_ v: NSView) { if let s = v as? NSScrollView, (s.convert(s.bounds, to: nil).minX > w.frame.width * 0.65) != a.contains("pdf") { all.append(s) }; v.subviews.forEach(walk) }; walk(root)
+      guard let s = all.max(by: { $0.frame.height < $1.frame.height }), let doc = s.documentView else { return "스크롤할 것 없음" }
+      let count = Int(a[2])!, mouse = s.convert(CGPoint(x: s.bounds.midX, y: s.bounds.midY), to: nil), clock = ContinuousClock(); var took: [Double] = [], gaps: [Double] = [], from = s.contentView.bounds.minY, far = 0.0, late = 0, down = true, last = clock.now
+      for k in 0..<count {
+        try? await Task.sleep(for: .milliseconds(6)); let t = clock.now; if k > 0 { gaps.append((t - last) / .milliseconds(1)); if t - last > .milliseconds(25) { late += 1 } }; last = t
+        let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: down ? -24 : 24, wheel2: 0, wheel3: 0)!; e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1); s.scrollWheel(with: NSEvent(cgEvent: e)!)
+        if a.contains("mouse"), let m = NSEvent.mouseEvent(with: .mouseMoved, location: mouse, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0) { w.sendEvent(m) }
+        w.layoutIfNeeded(); w.displayIfNeeded(); CATransaction.flush(); took.append((clock.now - t) / .milliseconds(1)); let y = s.contentView.bounds.minY; far += abs(y - from); if abs(y - from) < 1 { down.toggle() }; from = y
+      }
+      let o = took.sorted(), g = gaps.sorted(); return "박자 가운데 \(Int(g[g.count / 2])) 느린 5% \(Int(g[g.count * 95 / 100])) 가장 느림 \(Int(g.last!))ms, "+"\(count)번, 글 높이 \(Int(doc.frame.height)), 움직인 거리 \(Int(far)), 가운데 \(o[o.count / 2].formatted(.number.precision(.fractionLength(1))))ms, 느린 5% \(o[o.count * 95 / 100].formatted(.number.precision(.fractionLength(1))))ms, 가장 느림 \(o.last!.formatted(.number.precision(.fractionLength(1))))ms, 8ms 넘음 \(o.count { $0 > 8 }), 16ms 넘음 \(o.count { $0 > 16 }), 늦은 박자 \(late)"
     case "tab": if a[1] == "+" || a[1] == "-" { m.stepTab(a[1] == "+" ? 1 : -1) } else { m.show(find(a[1])?.id) }; try? await Task.sleep(for: .milliseconds(400)); return m.tab.flatMap { m.paper($0)?.title } ?? "라이브러리"
     case "side": m.toggleSide(); try? await Task.sleep(for: .milliseconds(500)); return "ok"
     case "place": UserDefaults.standard.set(a[1] == "all" ? "all" : m.library.folders.first { $0.name == a[1] }?.id ?? a[1], forKey: "filter"); try? await Task.sleep(for: .milliseconds(400)); return "ok"

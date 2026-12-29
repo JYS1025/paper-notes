@@ -278,6 +278,10 @@ enum Palette: Equatable { case selection(CGRect), mark(String, CGRect, memo: Boo
     }
   }
 
+  /// 고른 글. AI에 이 대목을 두고 물을 때 쓴다.
+  var selected: String? { hasSelection ? view.currentSelection?.string.map(TextSearch.tidy) : nil }
+  func ask() { let q = selected; palette = nil; desk?.ask(about: q) }
+
   // MARK: 칠하기
 
   var canPaint: Bool { hasSelection && objects != nil }

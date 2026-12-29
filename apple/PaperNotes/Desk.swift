@@ -17,6 +17,15 @@ import SwiftUI
   private(set) var lang: Lang
   private(set) var both = false
   var showsNote = UserDefaults.standard.bool(forKey: "showsNote") { didSet { UserDefaults.standard.set(showsNote, forKey: "showsNote") } }
+  /// 오른쪽 판에 보이는 것
+  enum Panel: String, CaseIterable { case note = "핵심 노트", summary = "AI 요약", ask = "AI에 묻기" }
+  var panel = UserDefaults.standard.string(forKey: "panel").flatMap(Panel.init) ?? .note { didSet { UserDefaults.standard.set(panel.rawValue, forKey: "panel") } }
+  /// 이 대목에 대해 묻겠다고 고른 글과, 물음 칸을 골라 달라는 요청
+  var quote: String?
+  var wantsQuestion = false
+  /// AI에 보내는 글. 원문이 있으면 원문이다.
+  var source: (Lang, Document)? { [Lang.en, .ko].lazy.compactMap { l in self.note.texts[l].map { (l, $0) } }.first }
+  func ask(about q: String? = nil) { if mode != .read { mode = .read }; panel = .ask; showsNote = true; if let q, !q.isEmpty { quote = String(q.prefix(2000)) }; wantsQuestion = true }
   /// 노트와 PDF에서 함께 고른 표시
   var current: String?
   private(set) var note = Note()
@@ -36,7 +45,7 @@ import SwiftUI
   @ObservationIgnored var moved: ((Lang, Int) -> Void)?
   @ObservationIgnored private let study: Study
   @ObservationIgnored private var watch: Task<Void, Never>?
-  @ObservationIgnored private var source = NoteSource()
+  @ObservationIgnored private var stock = NoteSource()
   @ObservationIgnored private var tracks: [Lang: Track] = [:]
   @ObservationIgnored private var leader: Lang?
   @ObservationIgnored private var mirroring: Task<Void, Never>?
@@ -53,7 +62,7 @@ import SwiftUI
 
   func start() {
     guard watch == nil else { return }
-    watch = Task { [weak self, store, paper] in do { for try await s in store.observeSource(of: paper) { guard let self else { return }; source = s; await build() } } catch {} }
+    watch = Task { [weak self, store, paper] in do { for try await s in store.observeSource(of: paper) { guard let self else { return }; stock = s; await build() } } catch {} }
     #if DEBUG
     Self.open[paper] = self
     #endif
@@ -68,7 +77,7 @@ import SwiftUI
   /// 설정에서 옅은 표시를 켜거나 껐을 때
   func redraw() { mirror() }
   private func build() async {
-    let s = source, n = await study.note(s); if s != source { return }
+    let s = stock, n = await study.note(s); if s != stock { return }
     note = n; ready = true
     tracks = n.texts.count > 1 ? [.en: Track(n.texts[.en]!, n.texts[.ko]!, n.pairs, from: .en), .ko: Track(n.texts[.ko]!, n.texts[.en]!, n.pairs, from: .ko)] : [:]
     for (l, r) in readers { if let d = n.texts[l] { r.use(d.headings) } }
@@ -109,7 +118,7 @@ import SwiftUI
     mode = .read; both = false; guard l != lang else { return }
     let to = place(from: lang); readers[lang]?.close(); lang = l; leader = l; if let to { readers[l]?.land(to) }
   }
-  func sideBySide() { mode = .read; guard !both, note.texts.count > 1 || source.files.count > 1 else { return }; let to = place(from: lang); both = true; leader = lang; if let to { readers[lang == .en ? .ko : .en]?.land(to) } }
+  func sideBySide() { mode = .read; guard !both, note.texts.count > 1 || stock.files.count > 1 else { return }; let to = place(from: lang); both = true; leader = lang; if let to { readers[lang == .en ? .ko : .en]?.land(to) } }
   private func place(from l: Lang) -> Track.Spot? { readers[l]?.spot().flatMap { tracks[l]?.follow(page: $0.spot.page, y: $0.spot.y, x: $0.x) } }
 
   /// 다른 기기에서 읽던 자리로 간다
@@ -121,7 +130,7 @@ import SwiftUI
   /// 다른 언어 PDF의 같은 문장에 옅은 표시를 놓는다
   private func mirror() {
     mirroring?.cancel(); guard UserDefaults.standard.bool(forKey: "showsMirrors") else { readers.values.forEach { $0.mirror([]) }; return }
-    let rows = note.rows, pairs = note.pairs, files = source.files, open = readers
+    let rows = note.rows, pairs = note.pairs, files = stock.files, open = readers
     mirroring = Task { [study] in
       for (l, r) in open {
         var out: [(id: String, color: String, boxes: [Box])] = []
@@ -141,7 +150,7 @@ import SwiftUI
   struct Stop { var lang: Lang, place: Reader.Place }
   var canGoBack: Bool { !trail.isEmpty }
   var canGoForward: Bool { !ahead.isEmpty }
-  func has(_ l: Lang) -> Bool { source.files.contains { $0.lang == l } }
+  func has(_ l: Lang) -> Bool { stock.files.contains { $0.lang == l } }
   private var here: Stop? { active.flatMap { r in r.place().map { Stop(lang: lang, place: $0) } } }
   /// 인용, 목차, 노트를 눌러 다른 자리로 갈 때 지금 자리를 적어 둔다
   func leave(_ from: Reader.Place? = nil) {
@@ -159,7 +168,7 @@ import SwiftUI
     Task { r.flash(await study.places([s.n], in: r.file)) }
   }
   func print() {
-    guard let f = source.files.first(where: { $0.lang == lang }) ?? source.files.first, let w = active?.view.window ?? NSApp.keyWindow else { return }
+    guard let f = stock.files.first(where: { $0.lang == lang }) ?? stock.files.first, let w = active?.view.window ?? NSApp.keyWindow else { return }
     Task { [store] in
       guard let data = await Task.detached(operation: { try? store.annotated(f) }).value, let doc = PDFDocument(data: data), let op = doc.printOperation(for: .shared, scalingMode: .pageScaleDownToFit, autoRotate: true) else { editor.notice = "프린트를 준비하지 못했습니다."; return }
       // 붙인 메모는 화면에서 보던 표시로 찍는다
@@ -173,11 +182,21 @@ import SwiftUI
   /// 노트의 문장을 PDF에서 보여 준다. 지금 보는 언어에 같은 문장이 있으면 언어를 바꾸지 않는다.
   func show(_ row: NoteRow) {
     leave(); current = row.id; let was = mode; mode = .read
-    if shown.contains(row.lang) || source.files.count < 2 { lead(to: row.lang, row.mark.rects.map { Box(page: row.mark.page, rect: $0) }, land: was == .note); return }
-    let ids = row.sentences.flatMap { counterpart(note.pairs, row.lang, $0)?.ids ?? [] }, file = source.files.first { $0.lang == lang }
+    if shown.contains(row.lang) || stock.files.count < 2 { lead(to: row.lang, row.mark.rects.map { Box(page: row.mark.page, rect: $0) }, land: was == .note); return }
+    let ids = row.sentences.flatMap { counterpart(note.pairs, row.lang, $0)?.ids ?? [] }, file = stock.files.first { $0.lang == lang }
     Task {
       let boxes = ids.isEmpty || file == nil ? [] : await study.places(ids, in: file!)
       if boxes.isEmpty { read(row.lang); lead(to: row.lang, row.mark.rects.map { Box(page: row.mark.page, rect: $0) }, land: true) } else { lead(to: lang, boxes, land: was == .note) }
+    }
+  }
+  /// 요약의 근거가 된 문장을 보여 준다. 지금 보는 언어에 같은 문장이 있으면 언어를 바꾸지 않는다.
+  func show(_ p: Summary.Proof, from l: Lang) {
+    // 나중에 원문을 묶었으면 적어 둔 언어와 다를 수 있다
+    guard let (l, n) = [l, l == .en ? .ko : .en].lazy.compactMap({ l in self.note.texts[l].flatMap { Digest.locate(p, in: $0) }.map { (l, $0) } }).first, let own = stock.files.first(where: { $0.lang == l }) else { editor.notice = "논문에서 그 문장을 찾지 못했습니다. 요약을 다시 만들어 보세요."; return }
+    leave(); let land = mode != .read; mode = .read; let near = stock.files.first { $0.lang == lang }, ids = shown.contains(l) ? [] : counterpart(note.pairs, l, n)?.ids ?? []
+    Task {
+      if !ids.isEmpty, let near { let boxes = await study.places(ids, in: near); if !boxes.isEmpty { lead(to: lang, boxes, land: land); return } }
+      let boxes = await study.places([n], in: own); let turn = !shown.contains(l); if turn { pick?(l) }; lead(to: l, boxes, land: land || turn)
     }
   }
   private func lead(to l: Lang, _ boxes: [Box], land: Bool) {
@@ -197,7 +216,7 @@ import SwiftUI
   /// 저장할 자리를 묻고 쓴다
   func exportNote(_ title: String) { save(Self.name(title) + ".md") { [note, store, paper] in Data(markdown(title, note.rows, links: try store.links(of: paper)).utf8) } }
   func exportPDF(_ title: String) {
-    guard let f = source.files.first(where: { $0.lang == lang }) ?? source.files.first else { return }
+    guard let f = stock.files.first(where: { $0.lang == lang }) ?? stock.files.first else { return }
     save(Self.name(title) + (f.lang == .ko ? " (번역)" : "") + ".pdf") { [store] in try store.annotated(f) ?? { throw CocoaError(.fileReadCorruptFile) }() }
   }
   private func save(_ name: String, _ make: @escaping @Sendable () throws -> Data) {

@@ -121,12 +121,15 @@ public struct LoginFile: Vault {
   public func load() -> Session? { (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode(Session.self, from: $0) } }
   public func save(_ s: Session?) {
     guard let s, let d = try? JSONEncoder().encode(s) else { try? FileManager.default.removeItem(at: url); return }
-    // 처음부터 나만 읽을 수 있는 파일로 만든 뒤 바꿔치기한다
-    let next = url.appendingPathExtension("new")
-    try? FileManager.default.removeItem(at: next)
-    guard FileManager.default.createFile(atPath: next.path, contents: d, attributes: [.posixPermissions: 0o600]) else { return }
-    if rename(next.path, url.path) != 0 { try? FileManager.default.removeItem(at: next) }
+    writeSecret(d, to: url)
   }
+}
+/// 처음부터 나만 읽을 수 있는 파일로 만든 뒤 바꿔치기한다
+func writeSecret(_ d: Data, to url: URL) {
+  let next = url.appendingPathExtension("new")
+  try? FileManager.default.removeItem(at: next)
+  guard FileManager.default.createFile(atPath: next.path, contents: d, attributes: [.posixPermissions: 0o600]) else { return }
+  if rename(next.path, url.path) != 0 { try? FileManager.default.removeItem(at: next) }
 }
 /// 정식으로 서명하는 iPad 앱에서 쓴다.
 public struct Keychain: Vault {

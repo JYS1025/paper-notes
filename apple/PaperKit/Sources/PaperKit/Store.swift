@@ -21,6 +21,10 @@ public final class Store: Sendable {
     }
     // PDF에서 읽은 글. 이 기기에서만 쓰고 서버에 보내지 않는다.
     m.registerMigration("2") { try $0.execute(sql: "create table text (file text primary key, version integer not null, data text not null)") }
+    // AI가 쓴 요약. 이 기기에서만 쓰고 서버에 보내지 않는다.
+    m.registerMigration("3") { try $0.execute(sql: "create table summary (paper text primary key, data text not null)") }
+    // 논문을 두고 AI와 나눈 말. 이것도 이 기기에만 둔다.
+    m.registerMigration("4") { try $0.execute(sql: "create table talk (paper text primary key, data text not null)") }
     try m.migrate(db)
   }
   public static func standard() throws -> Store { try Store(folder: .applicationSupportDirectory.appending(path: "PaperNotes", directoryHint: .isDirectory)) }

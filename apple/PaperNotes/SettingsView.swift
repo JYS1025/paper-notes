@@ -23,6 +23,7 @@ struct SettingsView: View {
     TabView {
       Tab("일반", systemImage: "gearshape") { GeneralSettings() }
       Tab("동기화", systemImage: "arrow.triangle.2.circlepath") { SyncSettings() }
+      Tab("AI", systemImage: "sparkles") { AISettings() }
     }.frame(width: 520)
   }
 }

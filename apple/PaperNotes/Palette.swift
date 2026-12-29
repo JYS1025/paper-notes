@@ -26,6 +26,7 @@ struct PaletteLayer: View {
         Rectangle().fill(Theme.separator).frame(width: 1, height: 18).padding(.horizontal, 3)
         IconButton("밑줄", "underline", keys: "⌃⌘U") { reader.paint(.underline) }
         IconButton("칠하고 메모 쓰기", "text.bubble", keys: "⌃⌘N") { reader.paint(.key, memo: true) }
+        IconButton("이 대목에 대해 AI에 묻기", "sparkles", keys: "⌥⌘A") { reader.ask() }
       }
     case .mark(let id, _, let memo): if let m = reader.marks.first(where: { $0.id == id }) { MarkCard(reader: reader, mark: m, focus: memo).id(id) }
     }
@@ -50,6 +51,7 @@ struct MarkCard: View {
       HStack(spacing: 2) {
         if mark.shape == .highlight { ForEach(Pen.highlights) { pen in Swatch(pen: pen, on: mark.pen == pen) { reader.recolor(mark.id, pen) } } } else { Text(mark.name).foregroundStyle(Theme.label2).padding(.leading, 10) }
         Spacer(minLength: 12)
+        if !mark.quote.isEmpty { IconButton("이 대목에 대해 AI에 묻기", "sparkles") { typing = false; reader.close(); reader.desk?.ask(about: mark.quote) } }
         IconButton("표시 지우기", "trash") { typing = false; reader.erase(mark.id) }
       }
       if mark.shape != .ink {

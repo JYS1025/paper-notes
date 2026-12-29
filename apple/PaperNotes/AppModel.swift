@@ -12,7 +12,7 @@ struct Toast: Identifiable { let id = UUID(); var text: String, undo: (@MainActo
 
 @MainActor @Observable final class AppModel {
   static let shared = AppModel()
-  let store: Store, sync: Sync
+  let store: Store, sync: Sync, ai: Assistant
   private(set) var library = Library()
   private(set) var loaded = false
   var sheet: SheetKind?
@@ -66,12 +66,17 @@ struct Toast: Identifiable { let id = UUID(); var text: String, undo: (@MainActo
     #endif
     do { store = try folder.map { try Store(folder: $0) } ?? .standard() } catch { fatalError("자료를 열지 못했습니다: \(error)") }
     sync = Sync(store: store, vault: LoginFile(folder: store.folder))
+    #if DEBUG
+    ai = Assistant(store: store, site: TestHook.site ?? .openai, code: TestHook.code ?? ClaudeCode())
+    #else
+    ai = Assistant(store: store)
+    #endif
   }
   func start() {
     guard !loaded else { return }
     library = (try? store.library()) ?? Library(); loaded = true
     Task { [store] in do { for try await l in store.observe() { library = l; prune() } } catch { notice = "자료를 읽지 못했습니다. \(error.localizedDescription)" } }
-    restoreTabs(); watchUndo(); sync.start()
+    restoreTabs(); watchUndo(); sync.start(); ai.tell = { [weak self] in self?.notice = $0 }
   }
 
   // MARK: 탭

@@ -17,6 +17,7 @@ import SwiftUI
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
+  func applicationWillTerminate(_ n: Notification) { ClaudeCode.stopAll() }
   /// Finder의 '다음으로 열기'와 Dock 아이콘에 끌어다 놓은 PDF
   func application(_ app: NSApplication, open urls: [URL]) { AppModel.shared.add(urls, open: urls.count == 1) }
   /// 창을 닫아도 동기화는 이어진다. Dock 아이콘을 누르면 창이 다시 열린다.
