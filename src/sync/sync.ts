@@ -139,6 +139,12 @@ async function receive(rows: Row[], sent?: Map<string, Change>, cursor?: { user:
         // 방금 보낸 값은 서버의 판단을 따른다. 보낸 뒤에 또 고친 것만 남긴다.
         const next = fromFields(r.kind, r.id, merge(fields, wrote ? { ...known, ...wrote } : known, r.data), local);
         if (!fields || !same(toFields(r.kind, next), fields)) await table.put(next);
+        // 다른 기기에서 원문과 번역을 묶거나 풀었으면, 이 기기에서 읽은 글과 표시도 옮기고 짝을 다시 맞춘다
+        if (r.kind === 'file' && local && local.paperId !== next.paperId) {
+          const to = String(next.paperId);
+          await db.texts.where('id').equals(r.id).modify({ paperId: to }); await db.marks.where('fileId').equals(r.id).modify({ paperId: to, updatedAt: now });
+          pairs.add(to);
+        }
       }
       await db.base.put({ key, data: r.data });
     }
