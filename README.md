@@ -104,3 +104,7 @@ The Mac app and the web app must split sentences and merge changes by the same r
 - A native iPad app. It is planned; until then, use the web app.
 - Handwriting in the Mac app. It only shows handwriting made in the web app.
 - AI in the web app.
+
+## License
+
+[MIT](LICENSE)
