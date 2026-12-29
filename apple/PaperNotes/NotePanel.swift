@@ -69,15 +69,16 @@ struct NoteList: View {
     return all.reduce(into: []) { out, r in let t = r.section.isEmpty ? "본문" : r.section; if out.last?.title == t { out[out.count - 1].rows.append(r) } else { out.append(Group(title: t, page: r.page, rows: [r])) } }
   }
   var body: some View {
+    let past = Dictionary(grouping: desk.note.past, by: \.mark), two = desk.note.texts.count > 1
     ForEach(groups) { g in
       HStack(alignment: .firstTextBaseline) { Text(g.title); Spacer(); if let p = g.page { Text("\(p + 1)쪽").font(.callout12).foregroundStyle(Theme.label2) } }
         .font(.system(size: 13, weight: .bold)).padding(.top, 22).padding(.bottom, 7).accessibilityAddTraits(.isHeader)
       Rectangle().fill(Theme.label3).frame(height: 1)
-      ForEach(g.rows) { r in NoteLine(desk: desk, row: r, past: desk.note.past.filter { $0.mark == r.id }, info: info(r), translated: translated, wide: wide, inset: inset).id(r.id); Rectangle().fill(Theme.separator).frame(height: 0.5) }
+      ForEach(g.rows) { r in NoteLine(desk: desk, row: r, past: past[r.id] ?? [], info: info(r, two), translated: translated, wide: wide, inset: inset).id(r.id); Rectangle().fill(Theme.separator).frame(height: 0.5) }
     }
   }
-  private func info(_ r: NoteRow) -> String {
-    [by == .kind ? "" : r.mark.name, by == .kind ? r.page.map { "\($0 + 1)쪽" } ?? "" : "", desk.note.texts.count > 1 && r.lang == .ko ? "번역본에서 표시" : "", r.missing ? "원문 문장을 찾지 못함" : "", r.unsure ? "짝 확인 필요" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
+  private func info(_ r: NoteRow, _ two: Bool) -> String {
+    [by == .kind ? "" : r.mark.name, by == .kind ? r.page.map { "\($0 + 1)쪽" } ?? "" : "", two && r.lang == .ko ? "번역본에서 표시" : "", r.missing ? "원문 문장을 찾지 못함" : "", r.unsure ? "짝 확인 필요" : ""].filter { !$0.isEmpty }.joined(separator: ", ")
   }
 }
 

@@ -162,6 +162,8 @@ import SwiftUI
     guard let f = source.files.first(where: { $0.lang == lang }) ?? source.files.first, let w = active?.view.window ?? NSApp.keyWindow else { return }
     Task { [store] in
       guard let data = await Task.detached(operation: { try? store.annotated(f) }).value, let doc = PDFDocument(data: data), let op = doc.printOperation(for: .shared, scalingMode: .pageScaleDownToFit, autoRotate: true) else { editor.notice = "프린트를 준비하지 못했습니다."; return }
+      // 붙인 메모는 화면에서 보던 표시로 찍는다
+      for m in (try? store.marks(file: f.id)) ?? [] where m.shape == .text { if let p = doc.page(at: m.page), let a = p.annotations.first(where: { $0.type == "Text" && $0.bounds.insetBy(dx: -2, dy: -2).contains(Mark.out(m.bounds, p)) }) { p.removeAnnotation(a); p.addAnnotation(Pin(m, on: p)) } }
       op.runModal(for: w, delegate: nil, didRun: nil, contextInfo: nil)
     }
   }

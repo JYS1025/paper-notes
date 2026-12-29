@@ -9,6 +9,7 @@
 - `PaperKit` 화면과 무관한 부분: 기록 저장(SQLite), 합치는 규칙, 서버와 주고받기, PDF의 글 읽기와 문장 나누기(`Text`), 원문과 번역의 짝, 핵심 노트
 - `PaperNotes` 창, 메뉴, 설정. `TestHook.swift`는 디버그 빌드에서만 들어간다.
 - 창은 하나이고 논문은 그 안의 탭으로 연다(`MainWindow.swift`, 탭을 여닫는 일은 `AppModel`과 `Tabs.swift`). 탭마다 `Desk` 하나와 되돌리기 하나를 따로 둔다. 열어 둔 탭은 앱을 다시 켜도 남는다.
+- 앱 타깃은 `-disable-dynamic-actor-isolation`으로 빌드한다. macOS 15의 SwiftUI는 움직임 효과가 도는 동안 `ForEach` 같은 목록의 내용을 다른 스레드에서 만드는데, Swift 6의 실행 중 검사가 이것을 오류로 보고 앱을 끈다. 그래서 목록 안에서는 모델을 읽지 말고 밖에서 꺼낸 값만 쓰고, 모델을 바꾸는 일은 `withAnimation`으로 감싸지 않는다.
 - 색, 유리판, 단추의 기준값은 `Theme.swift`에 있고 웹 앱의 `src/ui/tokens.css`와 같다. 한쪽을 고치면 다른 쪽도 고친다.
 - 합치는 규칙은 웹 앱의 `src/sync`와, 문장, 짝, 노트의 규칙은 `src/lib`의 `layout.ts`, `sentences.ts`, `align.ts`, `note.ts`와 같아야 한다. 한쪽을 고치면 다른 쪽도 고친다.
 

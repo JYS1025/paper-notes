@@ -75,16 +75,20 @@ struct Pill<T: Hashable>: View {
   let label: String, options: [(T, String)]
   @Binding var value: T
   var floating = false, wide = false
+  /// 흰 알약이 놓인 곳. 움직임 효과는 여기에만 건다. 값을 바꾸는 일까지 효과로 감싸면 화면 전체가 효과에 묶인다.
+  @State private var thumb: T?
   var body: some View {
+    let on = value, at = thumb ?? value
     HStack(spacing: 0) {
       ForEach(options, id: \.0) { v, name in
-        Button { withAnimation(still ? nil : .snappy(duration: 0.22)) { value = v } } label: {
-          Text(name).font(.system(size: 13, weight: value == v ? .semibold : .medium)).lineLimit(1).fixedSize().padding(.horizontal, wide ? 6 : 14).frame(height: 24).frame(maxWidth: wide ? .infinity : nil).contentShape(.capsule)
-            .background { if value == v { Capsule(style: .circular).fill(Theme.thumb).shadow(color: .black.opacity(0.18), radius: 2, y: 1).matchedGeometryEffect(id: "on", in: space) } }
+        Button { value = v } label: {
+          Text(name).font(.system(size: 13, weight: on == v ? .semibold : .medium)).lineLimit(1).fixedSize().padding(.horizontal, wide ? 6 : 14).frame(height: 24).frame(maxWidth: wide ? .infinity : nil).contentShape(.capsule)
+            .background { if at == v { Capsule(style: .circular).fill(Theme.thumb).shadow(color: .black.opacity(0.18), radius: 2, y: 1).matchedGeometryEffect(id: "on", in: space) } }
         }.buttonStyle(.plain)
       }
     }
     .padding(2).background { if !floating { Capsule(style: .circular).fill(Theme.fill) } }.modifier(Lifted(on: floating))
+    .onChange(of: value, initial: true) { was, now in if thumb == nil { thumb = now } else { withAnimation(still ? nil : .snappy(duration: 0.22)) { thumb = now } } }
     .accessibilityRepresentation { Picker(label, selection: $value) { ForEach(options, id: \.0) { Text($0.1).tag($0.0) } } }
   }
   private struct Lifted: ViewModifier { let on: Bool; func body(content: Content) -> some View { if on { content.glass() } else { content } } }

@@ -90,13 +90,14 @@ struct LibraryView: View {
   // MARK: 목록
 
   private func papers(_ list: [Paper]) -> some View {
-    ScrollViewReader { scroll in
+    let chosen = model.selection, opened = Set(model.tabs), first = list.first?.id
+    return ScrollViewReader { scroll in
       ScrollView {
         LazyVStack(spacing: 0) {
           ForEach(list) { p in
-            PaperRow(paper: p, on: model.selection.contains(p.id), open: model.tabs.contains(p.id), line: p.id != list.first?.id)
-              .onTapGesture { tap(p, list) }.draggable(PaperRef(ids: model.selection.contains(p.id) ? Array(model.selection) : [p.id])) { Text(model.selection.contains(p.id) && model.selection.count > 1 ? "논문 \(model.selection.count)편" : p.title).lineLimit(1).padding(8).background(.regularMaterial, in: .capsule) }
-              .contextMenu { PaperActions(ids: model.selection.contains(p.id) ? model.selection : [p.id]) }.id(p.id)
+            PaperRow(paper: p, on: chosen.contains(p.id), open: opened.contains(p.id), line: p.id != first)
+              .onTapGesture { tap(p, list) }.draggable(PaperRef(ids: chosen.contains(p.id) ? Array(chosen) : [p.id])) { Text(chosen.contains(p.id) && chosen.count > 1 ? "논문 \(chosen.count)편" : p.title).lineLimit(1).padding(8).background(.regularMaterial, in: .capsule) }
+              .contextMenu { PaperActions(ids: chosen.contains(p.id) ? chosen : [p.id]) }.id(p.id)
           }
         }.padding(.horizontal, 12).padding(.bottom, model.selection.isEmpty ? 24 : 76)
       }
@@ -234,7 +235,9 @@ struct Sidebar: View {
   /// 접어 둔 폴더
   @State private var shut: Set<String> = []
 
+  private typealias Branch = (folder: Folder, count: Int, kids: [(folder: Folder, count: Int)])
   var body: some View {
+    let tree: [Branch] = model.library.children(of: nil).map { f in (f, model.library.papers(in: f.id).count, model.library.children(of: f.id).map { ($0, model.library.papers(in: $0.id).count) }) }
     VStack(spacing: 0) {
       ScrollView {
         VStack(alignment: .leading, spacing: 1) {
@@ -242,13 +245,12 @@ struct Sidebar: View {
           row("전체 논문", "books.vertical", .all, model.library.papers.count); row("읽는 중", "book", .status(.reading), count(.reading)); row("읽을 예정", "clock", .status(.todo), count(.todo)); row("전체 그래프", "point.3.connected.trianglepath.dotted", .graph, nil)
           HStack { heading("폴더"); Spacer(); IconButton("새 폴더", "folder.badge.plus", keys: "⇧⌘N", size: 26) { model.sheet = .folder(nil) }.padding(.top, 8) }
           if model.library.folders.isEmpty { Text("폴더를 만들면 논문을 주제별로 모을 수 있습니다.").font(.callout12).foregroundStyle(Theme.label2).padding(.horizontal, 10).padding(.top, 2) }
-          ForEach(model.library.children(of: nil)) { f in
-            let kids = model.library.children(of: f.id)
+          ForEach(tree, id: \.folder.id) { f, count, kids in
             HStack(spacing: 0) {
               Group { if kids.isEmpty { Color.clear } else { Button { withAnimation(.snappy(duration: 0.18)) { shut.formSymmetricDifference([f.id]) } } label: { Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.label3).rotationEffect(.degrees(shut.contains(f.id) ? 0 : 90)).frame(width: 18, height: 32).contentShape(.rect) }.buttonStyle(.plain).accessibilityLabel(shut.contains(f.id) ? "펼치기" : "접기") } }.frame(width: 18, height: 32)
-              folder(f)
+              folder(f, count)
             }
-            if !shut.contains(f.id) { ForEach(kids) { folder($0).padding(.leading, 36) } }
+            if !shut.contains(f.id) { ForEach(kids, id: \.folder.id) { folder($0.folder, $0.count).padding(.leading, 36) } }
           }
         }.padding(.horizontal, 8).padding(.bottom, 12)
       }
@@ -258,8 +260,8 @@ struct Sidebar: View {
   private func heading(_ t: String) -> some View { Text(t).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.label2).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4).accessibilityAddTraits(.isHeader) }
   private func count(_ s: Status) -> Int { model.library.papers.count { $0.status == s } }
   private func row(_ t: String, _ icon: String, _ f: Filter, _ n: Int?) -> some View { SideRow(title: t, icon: icon, on: filter == f) { filter = f } trail: { if let n { Text("\(n)") } } }
-  private func folder(_ f: Folder) -> some View {
-    SideRow(title: f.name, icon: "folder", on: filter == .folder(f.id), target: over == f.id) { filter = .folder(f.id) } trail: { Text("\(model.library.papers(in: f.id).count)") }
+  private func folder(_ f: Folder, _ count: Int) -> some View {
+    SideRow(title: f.name, icon: "folder", on: filter == .folder(f.id), target: over == f.id) { filter = .folder(f.id) } trail: { Text("\(count)") }
       .dropDestination(for: PaperRef.self) { refs, _ in model.attempt { try model.store.setFolder(f.id, on: true, papers: refs.flatMap(\.ids)) }; return true } isTargeted: { over = $0 ? f.id : over == f.id ? nil : over }
       .contextMenu {
         Button("그래프로 보기") { model.graph.folder = f.id; filter = .graph }

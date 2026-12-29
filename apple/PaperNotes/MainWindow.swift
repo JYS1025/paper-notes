@@ -12,12 +12,14 @@ struct MainWindow: View {
 
   private var reading: Bool { model.desk?.mode == .read }
   var body: some View {
+    // 목록 안에서 모델을 읽지 않고 미리 꺼내 넘긴다. SwiftUI는 효과가 도는 동안 목록의 내용을 다른 스레드에서 만들 수 있다.
+    let now = model.tab, awake = model.tabs.compactMap { id in model.desks[id].map { (id: id, desk: $0) } }
     VStack(spacing: 0) {
       TabStrip(full: full, side: model.tab == nil ? $sideLibrary : $sidePaper).frame(height: Theme.strip)
       ZStack {
         LibraryView(side: $sideLibrary).modifier(Shown(on: model.tab == nil))
         // 한 번 연 탭은 그대로 두어, 돌아왔을 때 읽던 자리와 찾던 말이 남는다
-        ForEach(model.tabs.filter { model.desks[$0] != nil }, id: \.self) { id in PaperView(id: id, desk: model.desks[id]!, side: $sidePaper).modifier(Shown(on: model.tab == id)).transition(.identity) }
+        ForEach(awake, id: \.id) { t in PaperView(id: t.id, desk: t.desk, side: $sidePaper).modifier(Shown(on: now == t.id)).transition(.identity) }
       }
     }
     .background((reading ? Theme.desk : Theme.bg).ignoresSafeArea()).ignoresSafeArea(.container, edges: .top)
@@ -58,15 +60,15 @@ struct TabStrip: View {
 
   var body: some View {
     GeometryReader { g in
-      let lead: CGFloat = full ? 10 : 88, room = g.size.width - lead - 34 - 118 - 34 - 20, n = max(1, model.tabs.count), w = min(210, max(104, room / CGFloat(n) - 4))
+      let lead: CGFloat = full ? 10 : 88, room = g.size.width - lead - 34 - 118 - 34 - 20, n = max(1, model.tabs.count), now = model.tab, titles = model.tabs.map { (id: $0, title: model.paper($0)?.title ?? "논문") }, w = min(210, max(104, room / CGFloat(n) - 4))
       HStack(spacing: 4) {
-        IconButton("사이드바", "sidebar.leading", keys: "⌃⌘S") { withAnimation(.snappy(duration: 0.25)) { side.toggle() } }
+        IconButton("사이드바", "sidebar.leading", keys: "⌃⌘S") { side.toggle() }
         TabItem(title: "라이브러리", icon: "books.vertical", on: model.tab == nil, width: 112) { model.show(nil) }
         ScrollViewReader { scroll in
           ScrollView(.horizontal) {
             HStack(spacing: 4) {
-              ForEach(model.tabs, id: \.self) { id in
-                TabItem(title: model.paper(id)?.title ?? "논문", on: model.tab == id, width: w) { model.show(id) } close: { model.closeTab(id) }
+              ForEach(titles, id: \.id) { id, title in
+                TabItem(title: title, on: now == id, width: w) { model.show(id) } close: { model.closeTab(id) }
                   .offset(x: dragged?.id == id ? dragged!.x : 0).zIndex(dragged?.id == id ? 1 : 0).id(id)
                   .gesture(DragGesture(minimumDistance: 6).onChanged { move(id, $0.translation.width, w + 4) }.onEnded { _ in withAnimation(.snappy(duration: 0.18)) { dragged = nil } })
                   .contextMenu {
@@ -126,9 +128,10 @@ private struct QuickOpen: View {
   @FocusState private var typing: Bool
   private var found: [Paper] { model.library.papers.filter { p in text.isEmpty || [p.title, p.authors].contains { $0.localizedStandardContains(text) } }.sorted { ($0.openedAt, $0.createdAt) > ($1.openedAt, $1.createdAt) } }
   var body: some View {
+    let opened = Set(model.tabs)
     VStack(spacing: 8) {
       SearchField(prompt: "열 논문 찾기", text: $text, focus: $typing, submit: { if let p = found.first { model.open(p.id); done() } })
-      ScrollView { LazyVStack(spacing: 1) { ForEach(found.prefix(40)) { p in SideRow(title: p.title, icon: model.tabs.contains(p.id) ? "doc.text.fill" : "doc.text", on: false) { model.open(p.id); done() } trail: { if model.tabs.contains(p.id) { Text("열림") } } } } }.frame(height: min(320, CGFloat(max(1, found.count)) * 33))
+      ScrollView { LazyVStack(spacing: 1) { ForEach(found.prefix(40)) { p in SideRow(title: p.title, icon: opened.contains(p.id) ? "doc.text.fill" : "doc.text", on: false) { model.open(p.id); done() } trail: { if opened.contains(p.id) { Text("열림") } } } } }.frame(height: min(320, CGFloat(max(1, found.count)) * 33))
       if found.isEmpty { Text("찾은 논문이 없습니다").font(.callout12).foregroundStyle(Theme.label2).padding(.bottom, 8) }
     }.padding(10).frame(width: 340).onAppear { typing = true }
   }

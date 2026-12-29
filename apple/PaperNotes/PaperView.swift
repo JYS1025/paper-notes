@@ -113,12 +113,13 @@ private struct ToolBar: View {
     ViewThatFits(in: .horizontal) { bar(full: true); bar(full: false) }.padding(.horizontal, 10).animation(still ? nil : .snappy(duration: 0.2), value: desk.tool)
   }
   private func bar(full: Bool) -> some View {
-    HStack(spacing: 2) {
+    let tool = desk.tool
+    return HStack(spacing: 2) {
       IconButton("선택", "cursorarrow", on: desk.tool == .select) { desk.tool = .select }
       IconButton("형광펜", "highlighter", on: marking) { desk.tool = marking ? .select : .pen(Pen(rawValue: last) ?? .key) }
       if marking {
         ForEach(Pen.highlights) { p in
-          let on = desk.tool == .pen(p)
+          let on = tool == .pen(p)
           Button { desk.tool = .pen(p); last = p.rawValue } label: { HStack(spacing: 6) { Circle().fill(Color(hex: p.color)).strokeBorder(.black.opacity(0.18)).frame(width: 17, height: 17); if on { Text(p.name).font(.system(size: 13, weight: .semibold)).fixedSize() } }.padding(.leading, on ? 7 : 5.5).padding(.trailing, on ? 11 : 5.5).frame(height: 28) }
             .buttonStyle(RoundStyle(on: on, tinted: false, shape: Capsule(style: .circular))).help(p.name).accessibilityLabel("형광펜 \(p.name)").accessibilityAddTraits(on ? .isSelected : [])
         }

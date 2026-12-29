@@ -88,8 +88,9 @@ enum Palette: Equatable { case selection(CGRect), mark(String, CGRect, memo: Boo
     tasks.append(Task { [weak self] in let o = await Task.detached { store.pageObjects(of: file) }.value; self?.objects = o; if o == nil { self?.editor.notice = "이 PDF는 구조를 읽지 못해 Mac 앱에서 칠할 수 없습니다. 웹 앱에서는 칠할 수 있습니다." } })
     land(first)
   }
+  /// 자리를 재는 높이(spot)와 놓는 높이가 같아야, 원문과 번역을 오갈 때 조금씩 밀리지 않는다.
   /// 창이 자리를 잡는 동안 PDFKit이 엉뚱한 쪽으로 옮길 때가 있다. 그동안은 가려던 자리를 지키고, 사용자가 움직이면 바로 그만둔다.
-  func land(_ s: Track.Spot, flash boxes: [Box] = [], at f: CGFloat = 0.28) {
+  func land(_ s: Track.Spot, flash boxes: [Box] = [], at f: CGFloat = 0.3) {
     opening = true; landing?.cancel(); put(s, f)
     landing = Task { [weak self] in
       for wait in [40, 60, 100, 200, 300] { try? await Task.sleep(for: .milliseconds(wait)); guard let self, opening, !Task.isCancelled else { break }; put(s, f) }
@@ -229,7 +230,7 @@ enum Palette: Equatable { case selection(CGRect), mark(String, CGRect, memo: Boo
   private func draw(_ list: [Mark]) {
     let now = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
     for (id, d) in drawn where now[id] != d.mark { d.note.page?.removeAnnotation(d.note); drawn[id] = nil }
-    for m in list where drawn[m.id] == nil { if let p = view.document?.page(at: m.page), let a = m.annotation(on: p) { p.addAnnotation(a); drawn[m.id] = (m, a) } }
+    for m in list where drawn[m.id] == nil { if let p = view.document?.page(at: m.page), let a = m.shape == .text ? Pin(m, on: p) : m.annotation(on: p) { p.addAnnotation(a); drawn[m.id] = (m, a) } }
     marks = list
     if case .mark(let id, _, _) = palette, now[id] == nil { palette = nil } else { follow() }
   }

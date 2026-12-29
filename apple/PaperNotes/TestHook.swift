@@ -174,6 +174,10 @@ import PDFKit
       guard let w = window(a[1]) else { return "창 없음" }; let q = CGPoint(x: Double(a[2])!, y: w.frame.height - Double(a[3])!), mods: NSEvent.ModifierFlags = a.count > 4 ? (a[4] == "@" ? .command : .shift) : []
       for t in [NSEvent.EventType.leftMouseUp, .leftMouseDown] { if let e = NSEvent.mouseEvent(with: t, location: q, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { if t == .leftMouseUp { NSApp.postEvent(e, atStart: false) } else { w.sendEvent(e) } } }
       try? await Task.sleep(for: .milliseconds(600)); return "ok"
+    case "press": // 사람처럼 누른다. 누름과 뗌 사이를 띄우고, 모두 앱의 이벤트 줄을 거친다.
+      guard let w = window(a[1]) else { return "창 없음" }; let q = CGPoint(x: Double(a[2])!, y: w.frame.height - Double(a[3])!)
+      func post(_ t: NSEvent.EventType) { if let e = NSEvent.mouseEvent(with: t, location: q, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: t == .leftMouseUp ? 0 : 1) { NSApp.postEvent(e, atStart: false) } }
+      post(.leftMouseDown); try? await Task.sleep(for: .milliseconds(a.count > 4 ? Int(a[4])! : 70)); post(.leftMouseUp); try? await Task.sleep(for: .milliseconds(350)); return "ok"
     case "quit": DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }; return "ok"
     case "pid": return "\(ProcessInfo.processInfo.processIdentifier)"
     case "away": NSApp.hide(nil); return "ok"
@@ -199,6 +203,9 @@ import PDFKit
     case "place": UserDefaults.standard.set(a[1] == "all" ? "all" : m.library.folders.first { $0.name == a[1] }?.id ?? a[1], forKey: "filter"); try? await Task.sleep(for: .milliseconds(400)); return "ok"
     case "picked": return m.selection.compactMap { m.paper($0)?.title.prefix(12) }.sorted().joined(separator: ",") + " 되돌리기 \(m.undoState.undo ?? "-")"
     case "responder": return "\(NSApp.windows.first { $0.isVisible }?.firstResponder.map { "\(type(of: $0))" } ?? "-")"
+    case "occluded": return NSApp.windows.first { $0.isVisible }.map { $0.occlusionState.contains(.visible) ? "보임" : "가려짐" } ?? "-"
+    case "above": NSApp.windows.first { $0.isVisible }?.orderFrontRegardless(); try? await Task.sleep(for: .milliseconds(300)); return "ok"
+    case "extra": return NSApp.windows.filter { $0.isVisible && $0.title.isEmpty }.map { "\(type(of: $0)) \($0.frame) 자식 \($0.parent != nil)" }.joined(separator: "; ")
     case "frame": return NSApp.windows.first { $0.isVisible }.map { "\($0.frame)" } ?? "없음"
     case "toast": return m.toast?.text ?? "없음"
     case "select": m.selection = Set(a.dropFirst().compactMap { find($0)?.id }); try? await Task.sleep(for: .milliseconds(400)); return "\(m.selection.count)"
@@ -219,6 +226,7 @@ import PDFKit
   private static func find(_ title: String) -> Paper? { AppModel.shared.library.papers.first { $0.title.hasPrefix(title) } }
   private static func window(_ title: String) -> NSWindow? { 
     // 창은 하나다. 논문 이름을 주면 그 탭을, 라이브러리의 이름을 주면 라이브러리를 앞에 놓고 그 창을 준다.
+    if title == "창" { return NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.hasPrefix("library") == true } }
     let m = AppModel.shared, main = NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.hasPrefix("library") == true }
     if let w = NSApp.windows.first(where: { $0.isVisible && $0 !== main && $0.title.hasPrefix(title) }) { return w }
     if let p = m.library.papers.first(where: { $0.title.hasPrefix(title) && m.tabs.contains($0.id) }) { if m.tab != p.id { m.show(p.id) }; return main }
