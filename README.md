@@ -1,4 +1,4 @@
-# 논문 노트
+# Paper Notes (논문 노트)
 
 논문 PDF를 읽으며 남긴 표시와 메모를 핵심 노트로 모으는 개인용 웹 앱. Apple Human Interface Guidelines를 기준으로 만들었다.
 
