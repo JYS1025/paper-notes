@@ -127,6 +127,15 @@ struct SideRow<Trail: View>: View {
     }.buttonStyle(.plain).onHover { hover = $0 }.help(title).accessibilityAddTraits(on ? .isSelected : [])
   }
 }
+/// 주어진 자리를 그대로 채우고, 안의 크기는 재지 않는다.
+/// 이것이 없으면 작은 것 하나가 바뀔 때마다 SwiftUI가 창의 최소 크기를 구하려고 모든 화면을 다시 재서 스크롤이 끊긴다.
+struct Fill: Layout {
+  var least = CGSize.zero
+  func sizeThatFits(proposal p: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { CGSize(width: max(least.width, p.width ?? least.width), height: max(least.height, p.height ?? least.height)) }
+  func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) { for v in subviews { v.place(at: b.origin, proposal: ProposedViewSize(b.size)) } }
+  func explicitAlignment(of guide: HorizontalAlignment, in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+  func explicitAlignment(of guide: VerticalAlignment, in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGFloat? { nil }
+}
 /// 떠 있는 옆판. 왼쪽 사이드바와 오른쪽 노트가 함께 쓴다. 안쪽 가장자리를 끌면 폭이 바뀐다.
 struct SidePanel<Content: View>: View {
   let edge: HorizontalEdge
@@ -135,7 +144,7 @@ struct SidePanel<Content: View>: View {
   @ViewBuilder let content: Content
   @State private var from: Double?
   var body: some View {
-    content.frame(width: width).frame(maxHeight: .infinity).glass(RoundedRectangle(cornerRadius: Theme.round, style: .continuous))
+    Fill { content }.frame(width: width).glass(RoundedRectangle(cornerRadius: Theme.round, style: .continuous))
       .overlay(alignment: edge == .leading ? .trailing : .leading) {
         Color.clear.frame(width: 9).contentShape(.rect).pointerStyle(.columnResize).offset(x: edge == .leading ? 4 : -4)
           .gesture(DragGesture(coordinateSpace: .global).onChanged { d in if from == nil { from = width }; width = min(range.upperBound, max(range.lowerBound, from! + (edge == .leading ? 1 : -1) * d.translation.width)) }.onEnded { _ in from = nil })
@@ -158,7 +167,7 @@ struct Flanks<Main: View, Left: View, Right: View>: View {
     let g = Double(Theme.gap), beside = right && width - rightWidth - g >= least, room = width - (beside ? rightWidth + g : 0), under = left && room - leftWidth - g < least
     HStack(spacing: 0) {
       if left && !under { SidePanel(edge: .leading, width: $leftWidth, range: 190...340) { leading } }
-      main.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
+      Fill { main }.clipped()
       if beside { SidePanel(edge: .trailing, width: $rightWidth, range: 240...460) { trailing } }
     }
     // 위 막대의 단추는 가리지 않는다. 그 단추로 판을 닫을 수 있어야 한다.

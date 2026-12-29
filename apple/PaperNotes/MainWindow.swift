@@ -14,16 +14,15 @@ struct MainWindow: View {
   var body: some View {
     // 목록 안에서 모델을 읽지 않고 미리 꺼내 넘긴다. SwiftUI는 효과가 도는 동안 목록의 내용을 다른 스레드에서 만들 수 있다.
     let now = model.tab, awake = model.tabs.compactMap { id in model.desks[id].map { (id: id, desk: $0) } }
-    VStack(spacing: 0) {
+    Fill(least: CGSize(width: 700, height: 480)) { VStack(spacing: 0) {
       TabStrip(full: full, side: model.tab == nil ? $sideLibrary : $sidePaper).frame(height: Theme.strip)
       ZStack {
         LibraryView(side: $sideLibrary).modifier(Shown(on: model.tab == nil))
         // 한 번 연 탭은 그대로 두어, 돌아왔을 때 읽던 자리와 찾던 말이 남는다
         ForEach(awake, id: \.id) { t in PaperView(id: t.id, desk: t.desk, side: $sidePaper).modifier(Shown(on: now == t.id)).transition(.identity) }
       }
-    }
+    } }
     .background((reading ? Theme.desk : Theme.bg).ignoresSafeArea()).ignoresSafeArea(.container, edges: .top)
-    .frame(minWidth: 700, minHeight: 480)
     .background(WindowBridge(full: $full, main: $main))
     .navigationTitle(model.tab.flatMap { model.paper($0)?.title } ?? "Paper Notes")
     .onChange(of: main, initial: true) { model.isFront = main }
