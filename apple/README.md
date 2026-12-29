@@ -1,0 +1,51 @@
+# Paper Notes (논문 노트 Mac 앱)
+
+웹 앱을 대신할 SwiftUI 앱. macOS 15부터 돌아가고, Xcode 16.3 이상으로 빌드한다.
+
+```bash
+./install.sh     # 빌드해서 응용 프로그램에 넣기
+```
+
+- `PaperKit` 화면과 무관한 부분: 기록 저장(SQLite), 합치는 규칙, 서버와 주고받기, PDF의 글 읽기와 문장 나누기(`Text`), 원문과 번역의 짝, 핵심 노트
+- `PaperNotes` 창, 메뉴, 설정. `TestHook.swift`는 디버그 빌드에서만 들어간다.
+- 창은 하나이고 논문은 그 안의 탭으로 연다(`MainWindow.swift`, 탭을 여닫는 일은 `AppModel`과 `Tabs.swift`). 탭마다 `Desk` 하나와 되돌리기 하나를 따로 둔다. 열어 둔 탭은 앱을 다시 켜도 남는다.
+- 색, 유리판, 단추의 기준값은 `Theme.swift`에 있고 웹 앱의 `src/ui/tokens.css`와 같다. 한쪽을 고치면 다른 쪽도 고친다.
+- 합치는 규칙은 웹 앱의 `src/sync`와, 문장, 짝, 노트의 규칙은 `src/lib`의 `layout.ts`, `sentences.ts`, `align.ts`, `note.ts`와 같아야 한다. 한쪽을 고치면 다른 쪽도 고친다.
+
+아이콘 원본은 `icon/icon.svg`이고, 16과 32픽셀은 뭉개지지 않게 굵게 그린 `icon/icon-small.svg`를 쓴다. 여기서 뽑은 PNG가 `PaperNotes/Assets.xcassets`에 있다.
+
+기록은 `~/Library/Application Support/PaperNotes`에 있다. 이 앱이 모르는 항목도 그대로 지킨다.
+
+```bash
+cd PaperKit
+swift test                                                    # 규칙
+node ../../tests/server/supabase.ts 54321                     # 다른 창에서 시험용 서버를 켜고
+PAPER_SERVER=http://localhost:54321 swift test                # 서버와 주고받기까지
+```
+
+Apple 개발자 계정은 필요 없다. 인증서 없이 서명하므로 이 Mac에서만 쓸 수 있고, 다른 Mac에서는 거기서 다시 빌드한다. 로그인 정보는 자료 폴더의 `login.json`에 나만 읽을 수 있게 둔다.
+
+## 표시를 저장하는 형식
+
+웹 앱의 PDF 엔진(EmbedPDF)이 쓰는 주석 기록을 그대로 읽고 쓴다(`PaperKit/Marks.swift`). 그래서 이미 칠한 표시를 옮길 필요가 없다.
+
+- 기록 이름에 쪽의 PDF 객체 번호가 들어간다. PDFKit은 이 번호를 알려 주지 않아 `PageObjects.swift`가 파일에서 직접 읽는다. 읽지 못하는 파일이면 칠하기를 막는다.
+- 자리는 CropBox의 왼쪽 위에서 잰 점 단위이고, 돌린 쪽도 돌리기 전 좌표다.
+- 고칠 때마다 `rev.n`을 하나 올린다. 두 기기의 변경이 겹치면 `Merge.settle`이 정하며, 웹 앱의 `settle`과 같아야 한다.
+- 어느 문장을 칠했는지(`sentences`)는 비워 보낸다. 웹 앱이 그 논문을 열 때 채운다.
+
+## PDF에서 글을 읽는 방법
+
+PDFKit은 글자를 화면 자리로 다시 늘어놓아서 단과 그림이 섞이면 문장이 끊긴다. 그래서 차례와 자리는 PDF의 그리기 명령에서 직접 읽고(`Text/TextRuns.swift`), 글자는 PDFKit에서 받아 그 차례에 맞춘다(`Text/PageReader.swift`). 줄과 빈칸을 만드는 규칙은 웹 앱의 PDF 엔진(PDFium)에 맞췄다.
+
+- 읽은 글은 `text` 표에 저장하고 서버에 보내지 않는다. 나누는 규칙을 바꾸면 `Document.version`을 올린다.
+- 표시가 어느 문장 위에 있는지는 자리로 찾는다. 서버의 `sentences` 번호는 웹 앱의 것이라 쓰지 않는다.
+- 공개 논문 네 편과 시험 문서 여섯 편에서 절 제목과 참고문헌은 웹 앱과 모두 같고, 본문 문장은 98.7% 이상 같다. 다른 문장은 대부분 `⊤`, `⟨` 같은 기호를 웹 엔진이 다르게 읽은 것이다. 기준 파일을 `PAPER_TEXT`로 주면 `ReadingTests`가 95%를 넘는지 확인한다.
+
+## 지금 되는 것
+
+라이브러리, 폴더, PDF 넣기, 동기화. 논문을 탭으로 열기. 논문 탭에서 목차, 쪽 그림, 본문 검색, 네 가지 형광펜, 밑줄, 메모, 실행 취소, 다른 기기에서 이어 읽기. 핵심 노트 패널과 전체 노트, 원문과 번역 묶기, 나란히 보기, 표시를 담은 PDF와 Markdown 내보내기. 논문 사이의 연결과 전체 그래프, 인용을 누른 뒤 읽던 자리로 돌아오기, 글이 없는 자리에 메모 붙이기, 프린트, 설정과 단축키 표.
+
+필기는 웹 앱에서 만든 것을 보여 주기만 한다. 다음 단계는 iPad다.
+
+논문 탭의 명령은 `PaperNotes/Commands.swift`의 `Command` 한 곳에 적는다. 메뉴 막대, 단축키, 도움말의 단축키 표가 모두 이것을 본다. 메뉴는 펼치기 전까지 켜짐과 꺼짐이 예전 상태일 수 있어서, 단축키는 창이 먼저 받는다(`AppModel.press`). 연결 기록의 `marks`(근거로 고른 표시)는 Mac 앱만 쓰는 항목이고, 웹 앱은 그대로 지켜 준다.

@@ -1,0 +1,29 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		A1 /* Paper Notes.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = "Paper Notes.app"; sourceTree = BUILT_PRODUCTS_DIR; };
+		A2 /* PaperNotes */ = {isa = PBXFileSystemSynchronizedRootGroup; path = PaperNotes; sourceTree = "<group>"; };
+		A3 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+		A4 /* PaperKit */ = {isa = PBXFileReference; lastKnownFileType = wrapper; path = PaperKit; sourceTree = "<group>"; };
+		B1 = {isa = PBXGroup; children = (A2, A4, A3, B2); sourceTree = "<group>"; };
+		B2 /* Products */ = {isa = PBXGroup; children = (A1); name = Products; sourceTree = "<group>"; };
+		C1 /* Sources */ = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		C2 /* Frameworks */ = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (D1); runOnlyForDeploymentPostprocessing = 0; };
+		C3 /* Resources */ = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+		D1 /* PaperKit in Frameworks */ = {isa = PBXBuildFile; productRef = D2; };
+		D2 /* PaperKit */ = {isa = XCSwiftPackageProductDependency; package = D3; productName = PaperKit; };
+		D3 /* XCLocalSwiftPackageReference "PaperKit" */ = {isa = XCLocalSwiftPackageReference; relativePath = PaperKit; };
+		E1 /* PaperNotes */ = {isa = PBXNativeTarget; buildConfigurationList = F1; buildPhases = (C1, C2, C3); buildRules = (); dependencies = (); fileSystemSynchronizedGroups = (A2); name = PaperNotes; packageProductDependencies = (D2); productName = PaperNotes; productReference = A1; productType = "com.apple.product-type.application"; };
+		E2 /* Project object */ = {isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1630; LastUpgradeCheck = 1630; }; buildConfigurationList = F2; developmentRegion = ko; hasScannedForEncodings = 0; knownRegions = (ko, Base); mainGroup = B1; minimizedProjectReferenceProxies = 1; packageReferences = (D3); preferredProjectObjectVersion = 77; productRefGroup = B2; projectDirPath = ""; projectRoot = ""; targets = (E1); };
+		F1 = {isa = XCConfigurationList; buildConfigurations = (G1, G2); defaultConfigurationName = Release; };
+		F2 = {isa = XCConfigurationList; buildConfigurations = (G3, G4); defaultConfigurationName = Release; };
+		G1 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; COMBINE_HIDPI_IMAGES = YES; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.1; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Info.plist; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education"; PRODUCT_BUNDLE_IDENTIFIER = io.github.jys1025.papernotes; PRODUCT_NAME = "Paper Notes"; PRODUCT_MODULE_NAME = PaperNotes; EXECUTABLE_NAME = PaperNotes; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";}; name = Debug; };
+		G2 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon; ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor; CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; COMBINE_HIDPI_IMAGES = YES; CURRENT_PROJECT_VERSION = 1; MARKETING_VERSION = 0.1; ENABLE_HARDENED_RUNTIME = YES; GENERATE_INFOPLIST_FILE = YES; INFOPLIST_FILE = Info.plist; INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education"; PRODUCT_BUNDLE_IDENTIFIER = io.github.jys1025.papernotes; PRODUCT_NAME = "Paper Notes"; PRODUCT_MODULE_NAME = PaperNotes; EXECUTABLE_NAME = PaperNotes; LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/../Frameworks";}; name = Release; };
+		G3 /* Debug */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; MACOSX_DEPLOYMENT_TARGET = 15.0; SDKROOT = macosx; SWIFT_VERSION = 6.0; SWIFT_EMIT_LOC_STRINGS = NO; DEAD_CODE_STRIPPING = YES; ONLY_ACTIVE_ARCH = YES; ENABLE_TESTABILITY = YES; GCC_OPTIMIZATION_LEVEL = 0; SWIFT_OPTIMIZATION_LEVEL = "-Onone"; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG; DEBUG_INFORMATION_FORMAT = dwarf; }; name = Debug; };
+		G4 /* Release */ = {isa = XCBuildConfiguration; buildSettings = {ALWAYS_SEARCH_USER_PATHS = NO; CLANG_ENABLE_MODULES = YES; ENABLE_USER_SCRIPT_SANDBOXING = YES; MACOSX_DEPLOYMENT_TARGET = 15.0; SDKROOT = macosx; SWIFT_VERSION = 6.0; SWIFT_EMIT_LOC_STRINGS = NO; DEAD_CODE_STRIPPING = YES; SWIFT_COMPILATION_MODE = wholemodule; DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym"; }; name = Release; };
+	};
+	rootObject = E2 /* Project object */;
+}

@@ -2,3 +2,10 @@ node_modules
 dist
 .env.local
 .env.*.local
+
+# Mac 앱
+apple/PaperKit/.build
+.swiftpm
+xcuserdata
+apple/build
+.DS_Store
