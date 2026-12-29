@@ -39,9 +39,12 @@ async function run(file: PdfFile, list: readonly Read[]) {
     const memo = a.contents ?? '';
     const kind = a.subtype === 'highlight' ? kindFromColor(a.color) : null;
     const old = known.get(id);
-    if (old && !old.deletedAt && old.memo === memo && old.kind === kind && old.subtype === a.subtype && Math.abs(old.y - a.rect.y) < 0.5) continue;
+    // Mac 앱에서 칠한 것은 어느 문장인지 모른 채로 온다. 여기서 문장을 찾아 노트에 앞뒤 문맥이 나오게 한다.
+    const bare = TEXT_MARKS.has(a.subtype) && !old?.sentences?.length;
+    const same = !!old && !old.deletedAt && old.memo === memo && old.kind === kind && old.subtype === a.subtype && Math.abs(old.y - a.rect.y) < 0.5;
+    if (same && !bare) continue;
     let quote = old?.quote ?? '', ids = old?.sentences ?? [];
-    if (!old || !quote) {
+    if (!old || !quote || bare) {
       if (TEXT_MARKS.has(a.subtype) && a.quadPoints) {
         const t = await textUnderQuads(file.id, page, a.quadPoints);
         if (t) { quote = t.quote; ids = sentencesIn(sentences, page, t.start, t.end).map((s) => s.n); }
@@ -59,6 +62,7 @@ async function run(file: PdfFile, list: readonly Read[]) {
         ids = [...found].sort((q, r) => q - r);
       }
     }
+    if (same && !ids.length && quote === old.quote) continue;
     put.push({
       id, paperId: file.paperId, fileId: file.id, lang: file.lang, key, subtype: a.subtype, page, kind, quote, sentences: ids, memo,
       y: a.rect.y, createdAt: old?.createdAt ?? (a.createdAt ? Date.parse(a.createdAt) || now : now), updatedAt: now,

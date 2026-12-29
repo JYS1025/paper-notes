@@ -65,6 +65,8 @@ export async function serve(port: number, accounts: Record<string, string>) {
         const b = JSON.parse(body.toString()) as { email?: string; password?: string; refresh_token?: string };
         const email = url.searchParams.get('grant_type') === 'refresh_token' ? tokens.get(b.refresh_token ?? '') : accounts[b.email ?? ''] === b.password ? b.email : undefined;
         if (!email) { send(400, { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' }); return; }
+        // 실제 서버처럼 갱신 표는 한 번만 쓸 수 있다
+        if (b.refresh_token) tokens.delete(b.refresh_token);
         send(200, session(email)); return;
       }
       if (path === '/auth/v1/logout') { res.writeHead(204); res.end(); return; }

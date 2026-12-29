@@ -102,3 +102,9 @@ test('기기: 한쪽이 지우고 한쪽이 고치면 고친 쪽을 살린다', 
   assert.equal(settle(base, base, gone).record.data, null);
   assert.equal(settle(gone, base, base).record.data, null);
 });
+
+test('기기: 보내는 동안 고친 메모는 충돌이 아니다', () => {
+  // 서버가 방금 보낸 1판을 돌려줬고, 그 사이 이 기기는 2판을 만들었다
+  const sent = anno(1, 'mac', '처음'), now = anno(2, 'mac', '이어서 고침');
+  assert.deepEqual(settle(now, sent, sent), { record: now, clash: false });
+});

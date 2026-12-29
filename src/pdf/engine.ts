@@ -25,12 +25,22 @@ export const engine = new Proxy(base, {
 
 export const handleOf = (fileId: string) => handles.get(fileId);
 
+/** 저장하거나 받은 주석을 읽는다. 읽을 수 없는 기록이 섞여 있으면 그것만 빼서, 하나 때문에 나머지가 막히지 않게 한다. */
+export async function readSnapshot(text: string) {
+  try { return await parseSyncSnapshot(text); } catch (e) {
+    const all = JSON.parse(text) as { records: unknown[] }, good: unknown[] = [];
+    for (const r of all.records) try { await parseSyncSnapshot(JSON.stringify({ ...all, records: [r] })); good.push(r); } catch { console.warn('읽을 수 없는 주석 하나를 건너뜁니다.', r); }
+    if (good.length === all.records.length) throw e;
+    return parseSyncSnapshot(JSON.stringify({ ...all, records: good }));
+  }
+}
+
 /** 저장해 둔 주석을 되살리고, 그 뒤의 변경을 저장한다. 멈추는 함수를 돌려준다. */
 export async function keepAnnotations(fileId: string): Promise<() => Promise<void>> {
   const doc = handles.get(fileId);
   if (!doc) throw new Error('열리지 않은 문서입니다.');
   const saved = await db.anno.get(fileId);
-  if (saved) await doc.sync.apply(await parseSyncSnapshot(saved.snapshot));
+  if (saved) await doc.sync.apply(await readSnapshot(saved.snapshot));
   // 바뀔 때마다 바로 저장한다. 저장 중에 또 바뀌면 끝난 뒤 한 번 더 저장한다.
   let dirty = false, running: Promise<void> | null = null;
   const save = async () => {

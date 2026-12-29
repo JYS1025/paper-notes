@@ -1,4 +1,4 @@
-import { encodeSyncKey, parseSyncSnapshot, type SyncKey } from '@embedpdf/engine';
+import { encodeSyncKey, type SyncKey } from '@embedpdf/engine';
 import type { SupabaseClient, User } from '@supabase/supabase-js';
 import Dexie from 'dexie';
 import { useSyncExternalStore } from 'react';
@@ -6,7 +6,7 @@ import { alive, db, sha256, uid, type PdfFile } from '../db';
 import type { PairFile } from '../lib/align';
 import { kindFromColor } from '../lib/kinds';
 import { makePairs, storePdf } from '../lib/library';
-import { handleOf } from '../pdf/engine';
+import { handleOf, readSnapshot } from '../pdf/engine';
 import { diff, fromFields, merge, newer, same, settle, stamps, toFields, type AnnoRecord, type Change, type Data, type Kind, type Row } from './merge';
 
 const TABLES = { paper: 'papers', file: 'files', folder: 'folders', mark: 'marks', link: 'links', past: 'past' } as const;
@@ -149,7 +149,9 @@ async function receive(rows: Row[], sent?: Map<string, Change>, cursor?: { user:
       const at = new Map(snap.records.map((r) => [encodeSyncKey(r.key as SyncKey), r])), changed: AnnoRecord[] = [];
       for (const r of list) {
         const k = r.id.slice(37), record = r.data.record as AnnoRecord, local = at.get(k), base = (await db.base.get(keyOf('anno', r.id)))?.data.record as AnnoRecord | undefined;
-        const s = settle(local, base, record);
+        // 방금 보낸 것이 그대로 돌아왔으면 겹친 변경이 아니다. 보낸 뒤에 더 고친 것이 이어진다.
+        const mine = sent?.get(keyOf('anno', r.id))?.record?.record as AnnoRecord | undefined, echo = !!mine && newer(mine, record) === 0;
+        const s = settle(local, echo ? record : base, record);
         Object.assign(snap.resources, r.data.resources);
         if (!local || newer(local, s.record) !== 0) { at.set(k, s.record); changed.push(s.record); }
         if (s.clash) {
@@ -166,7 +168,7 @@ async function receive(rows: Row[], sent?: Map<string, Change>, cursor?: { user:
     if (cursor) await db.meta.put({ key: 'sync', value: { ...cursor, at: now } });
   });
   // 열려 있는 PDF에는 바로 보이게 한다
-  for (const { fileId, text } of live) await handleOf(fileId)?.sync.apply(await parseSyncSnapshot(text));
+  for (const { fileId, text } of live) await handleOf(fileId)?.sync.apply(await readSnapshot(text));
   for (const id of pairs) await makePairs(id);
 }
 
