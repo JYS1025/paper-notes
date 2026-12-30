@@ -112,7 +112,7 @@ struct Toast: Identifiable { let id = UUID(); var text: String, undo: (@MainActo
     d.moved = { [weak self] l, n in guard let self else { return }; attempt { try store.patch(.paper, id, ["place:\(device)": ["name": "Mac", "lang": .string(l.rawValue), "page": .number(Double(n)), "at": .number(now())]], touch: false) } }
     d.pick = { [weak self, weak d] l in d?.read(l); guard let self else { return }; attempt { try store.patch(.paper, id, ["lang": .string(l.rawValue)]) } }
     let on = UserDefaults.standard
-    // 정리한 논문은 노트부터 보여 준다
+    // 다 읽은 논문은 노트부터 보여 준다
     if p.status == .done, on.bool(forKey: "doneInNote"), wanted[id] == nil, wantedProof[id] == nil { d.mode = .note }
     // 다른 기기에서 더 나중에 읽었으면 그 자리로 갈지 묻는다
     if on.bool(forKey: "asksResume"), let far = p.places.filter({ $0.key != device }).values.max(by: { $0.at < $1.at }), far.at > here?.at ?? 0, far.page > 0, far.lang != here?.lang || far.page != here?.page, p.langs.contains(far.lang) { d.resume = far }

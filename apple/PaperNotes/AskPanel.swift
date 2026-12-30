@@ -115,7 +115,7 @@ private struct Quote: View {
   var body: some View { HStack(alignment: .top, spacing: 8) { Capsule().fill(Theme.label3).frame(width: 2); Text(text).font(.callout12).foregroundStyle(Theme.label2).lineLimit(lines) }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).help(text) }
 }
 private struct TurnView: View, Equatable {
-  let turn: Turn, pages: [Int?], sign: String?, go: (Summary.Proof) -> Void
+  let turn: Turn, pages: [Int?], sign: String?, go: ([Summary.Proof]) -> Void
   nonisolated static func == (a: Self, b: Self) -> Bool { a.turn == b.turn && a.pages == b.pages && a.sign == b.sign }
   var body: some View {
     Group {
@@ -130,23 +130,23 @@ private struct TurnView: View, Equatable {
 }
 /// 답 한 번. 문단마다 근거가 된 쪽을 단다.
 private struct Reply: View {
-  let text: String, proofs: [Summary.Proof], pages: [Int?], done: Bool, go: (Summary.Proof) -> Void
+  let text: String, proofs: [Summary.Proof], pages: [Int?], done: Bool, go: ([Summary.Proof]) -> Void
+  @State private var over = false
   var body: some View {
     let blocks = Inquiry.blocks(text, done: done), known = Dictionary(proofs.enumerated().map { ($1.n, (proof: $1, page: $0 < pages.count ? pages[$0] : nil)) }, uniquingKeysWith: { a, _ in a })
     VStack(alignment: .leading, spacing: 9) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
-        let found = b.ids.compactMap { known[$0] }
-        VStack(alignment: .leading, spacing: 3) {
+        let found = b.ids.compactMap { known[$0] }, from = Sources(found.map(\.proof), found.map(\.page))
+        Group {
           switch b.kind {
-          case .title: Text(Self.styled(b.text)).font(.system(size: 13, weight: .bold)).padding(.top, 4)
+          case .title: Text(from.after(Self.styled(b.text), size: 13, lit: over)).font(.system(size: 13, weight: .bold)).padding(.top, 4)
           case .code: Text(b.text).font(.system(size: 12, design: .monospaced)).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.fill, in: .rect(cornerRadius: 8))
-          case .item: HStack(alignment: .firstTextBaseline, spacing: 7) { if b.text.first?.isNumber != true { Text("•").foregroundStyle(Theme.label2) }; Text(Self.styled(b.text)).lineSpacing(3) }
-          case .text: Text(Self.styled(b.text)).lineSpacing(3)
+          case .item: HStack(alignment: .firstTextBaseline, spacing: 7) { if b.text.first?.isNumber != true { Text("•").foregroundStyle(Theme.label2) }; Text(from.after(Self.styled(b.text), size: 13, lit: over)).lineSpacing(3) }
+          case .text: Text(from.after(Self.styled(b.text), size: 13, lit: over)).lineSpacing(3)
           }
-          if !found.isEmpty { ProofChips(items: found, lit: false, go: go).padding(.leading, b.kind == .item && b.text.first?.isNumber != true ? 13 : 0) }
-        }.fixedSize(horizontal: false, vertical: true)
+        }.fixedSize(horizontal: false, vertical: true).opens(from, go)
       }
-    }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+    }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).onHover { over = $0 }
   }
   /// 굵은 글씨와 코드 같은 줄 안의 꾸밈만 읽는다. 링크는 누를 수 없게 글로만 둔다.
   private static func styled(_ s: String) -> AttributedString { var a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s); a.link = nil; return a }

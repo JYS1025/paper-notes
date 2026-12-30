@@ -82,6 +82,8 @@ import PDFKit
         guard let w = r.view.window, let v = w.contentView.flatMap(f) else { return "글 칸 없음" }; return "\(w.makeFirstResponder(v))"
       case "typing": guard let w = r.view.window, let t = w.firstResponder as? NSTextView else { return "글 칸이 아님: \(r.view.window?.firstResponder.map { "\(type(of: $0))" } ?? "")" }; t.insertText(a[3], replacementRange: t.selectedRange()); try? await Task.sleep(for: .milliseconds(200)); return t.string
       case "enter": guard let t = r.view.window?.firstResponder as? NSTextView else { return "글 칸이 아님" }; t.doCommand(by: #selector(NSResponder.insertNewline(_:))); try? await Task.sleep(for: .milliseconds(300)); return "ok"
+      case "cancel": guard let t = r.view.window?.firstResponder as? NSTextView else { return "글 칸이 아님" }; t.doCommand(by: #selector(NSResponder.cancelOperation(_:))); try? await Task.sleep(for: .milliseconds(300)); return "ok"
+      case "lit": return "\(r.flashing)"
       case "rects": return r.marks.map { k in "\(k.page + 1) \(k.shape.rawValue) " + k.rects.map { "\(Int($0.minX.rounded())),\(Int($0.minY.rounded())),\(Int($0.maxX.rounded())),\(Int($0.maxY.rounded()))" }.joined(separator: " ") }.joined(separator: "\n")
       case "zoom": switch a[3] { case "fit": r.fit(); case "1": r.zoom(nil); default: r.zoom(CGFloat(Double(a[3])!)) }; return "\(r.view.scaleFactor)"
       case "outline": func f(_ l: [OutlineItem], _ d: Int) -> [String] { l.flatMap { [String(repeating: " ", count: d) + "\($0.title)(\($0.page + 1))"] + f($0.children ?? [], d + 1) } }; return f(r.outline, 0).joined(separator: " / ")
@@ -99,7 +101,7 @@ import PDFKit
       switch a[2] {
       case "note": for _ in 0..<80 where !d.ready { try? await Task.sleep(for: .milliseconds(100)) }
         return "\(d.counts), 짝 \(d.note.pairs.count)\n" + d.note.rows.map { r in "[\(r.section)] \(r.page.map { "\($0 + 1)쪽" } ?? "-") \(r.mark.name) \(r.lang.rawValue)\(r.missing ? " 못 찾음" : "")\(r.unsure ? " 확인 필요" : "") | \(r.before.suffix(40)) «\(r.parts.map { $0.on ? "==\($0.text)==" : $0.text }.joined())» \(r.after.prefix(40)) | \(r.mark.memo) | \(r.other.prefix(60))" }.joined(separator: "\n")
-      case "mode": d.mode = a[3] == "note" ? .note : .read; try? await Task.sleep(for: .milliseconds(400)); return d.mode.rawValue
+      case "mode": d.mode = ["note": .note, "links": .links, "summary": .summary][a[3]] ?? .read; try? await Task.sleep(for: .milliseconds(400)); return d.mode.rawValue
       case "lang": if a[3] == "both" { d.sideBySide() } else { d.read(Lang(rawValue: a[3])!) }; try? await Task.sleep(for: .milliseconds(1200)); return place()
       case "rows": return JSON.array(d.note.rows.map { r in [.string(r.section), .number(Double(r.page ?? -1)), .string(r.before), .array(r.parts.map { [.string($0.text), .bool($0.on)] }), .string(r.after), .string(r.other), .string(r.mark.memo), .string(r.mark.name), .bool(r.missing), .bool(r.unsure)] }).text
       case "place": return place()
@@ -191,10 +193,10 @@ import PDFKit
       case "state": return "로그인 \(ai.login.isOn) 요금제 \(ai.login.hasPlan) 모델 \(ai.models.map(\.name).joined(separator: ",")) 고른 것 \(ai.model) 알림 \(m.notice ?? "-") 오류 \(ai.error)"
       case "stop": if let p = find(a[2]) { ai.stop(p.id); await wait { !ai.isWorking(p.id) } }; return "ok"
       case "erase": if let p = find(a[2]) { ai.erase(p.id) }; return "ok"
-      case "make": guard let p = find(a[2]), let d = Desk.open[p.id] else { return "없음" }; await wait { d.ready }; guard let (l, t) = [Lang.en, .ko].lazy.compactMap({ l in d.note.texts[l].map { (l, $0) } }).first else { return "글 없음" }; ai.summarize(p.id, t, l, notes: ai.notes(of: d)); if a.count > 3 { try? await Task.sleep(for: .milliseconds(Int(a[3])!)); return "만드는 중 \(ai.works[p.id]?.parts.flatMap(\.lines).count ?? -1)줄" }; await wait { !ai.isWorking(p.id) }; fallthrough
+      case "make", "draft": guard let p = find(a[2]), let d = Desk.open[p.id] else { return "없음" }; await wait { d.ready }; guard let (l, t) = [Lang.en, .ko].lazy.compactMap({ l in d.note.texts[l].map { (l, $0) } }).first else { return "글 없음" }; ai.summarize(p.id, t, l, note: a[1] == "draft" ? d.note : nil, undo: d.undo); if a.count > 3 { try? await Task.sleep(for: .milliseconds(Int(a[3])!)); return "만드는 중 \(ai.works[p.id]?.parts.flatMap(\.lines).count ?? -1)줄" }; await wait { !ai.isWorking(p.id) }; fallthrough
       case "summary":
         guard let p = find(a[2]) else { return "없음" }; ai.load(p.id); var out = ai.works[p.id]?.error.map { "오류 " + $0.text + "\n" } ?? ""; guard let s = ai.saved[p.id] else { return out + "요약 없음" }
-        for part in s.parts { out += "[\(part.title)]\n"; for l in part.lines { let ids: [String] = l.proofs.map { String($0.n) }; out += "- \(l.text) <\(ids.joined(separator: ","))>\n" } }
+        for part in s.parts { out += "[\(part.title)]\n"; for l in part.lines { let ids: [String] = l.proofs.map { String($0.n) }; out += "- \(l.kind.map { "(\($0.name)) " } ?? "")\(l.text) <\(ids.joined(separator: ","))>\(l.mine ? " 내가" : "")\(l.about.map { " ← " + $0 } ?? "")\n" } }
         return out + "\(s.model) \(s.lang.rawValue) 자름 \(s.cut)"
       case "engine": ai.engine = a[2] == "claude" ? .claude : .chatgpt; if a.count > 3 { ai.claudeModel = a[3] }; if ai.engine == .claude { await ai.checkClaude() }; return "\(ai.engine.rawValue) \(ai.isOn) \(ai.claude.map { "\($0)" } ?? "-")"
       case "notes": ai.sendsNotes = a[2] == "1"; return "\(ai.sendsNotes)"
@@ -290,7 +292,7 @@ import PDFKit
     let m = AppModel.shared, main = NSApp.windows.first { $0.isVisible && $0.identifier?.rawValue.hasPrefix("library") == true }
     if let w = NSApp.windows.first(where: { $0.isVisible && $0 !== main && $0.title.hasPrefix(title) }) { return w }
     if let p = m.library.papers.first(where: { $0.title.hasPrefix(title) && m.tabs.contains($0.id) }) { if m.tab != p.id { m.show(p.id) }; return main }
-    if ["Paper Notes", "전체", "읽는 중", "읽을 예정"].contains(where: title.hasPrefix) || m.library.folders.contains(where: { $0.name == title }) { if m.tab != nil { m.show(nil) }; return main }
+    if ["Paper Notes", "전체", "읽는 중", "읽을 예정", "읽음"].contains(where: title.hasPrefix) || m.library.folders.contains(where: { $0.name == title }) { if m.tab != nil { m.show(nil) }; return main }
     return nil
   }
 }

@@ -16,7 +16,7 @@ The interface is in Korean.
 - **Notes.** View your highlights in paper order or grouped by type. Click a sentence in the note to jump to it in the PDF.
 - **Original and translation.** Bundle an English PDF with its Korean translation and read them side by side. A highlight in one also appears faintly on the matching sentence in the other.
 - **Links.** Connect papers by how they relate (extends, disagrees, cites, and so on), record why, and see them as a graph.
-- **AI summary (Mac app).** Summarize a paper in Korean with your own ChatGPT plan or with Claude Code. Each line links to the sentences it is based on.
+- **AI summary (Mac app).** Turn a paper into a Korean summary document with your own ChatGPT plan or with Claude Code, including the implementation details worth reusing. Each line links to the sentences it is based on, and you can edit, add, move or delete lines. If you let it read your memos, it answers your marked questions or develops them into research questions.
 - **Ask about a paper (Mac app).** Chat about the open paper in the side panel, or select a passage and ask about it. Answers link to the sentences they come from.
 - **Find links with AI (Mac app).** Compare papers and get suggested links with a reason and the sentences behind them. A suggestion becomes a link only when you accept it.
 - **Library.** Sort papers into folders and by reading status, and search titles and memos. The Mac app opens papers in tabs.
@@ -72,9 +72,10 @@ Choose ChatGPT or Claude in the AI tab in Settings or in the AI panels next to a
 What is sent and what stays on your Mac:
 
 - The text of a paper is sent only when you press the summary button, ask a question, or look for links. Looking for links sends selected sentences from each paper compared, not your highlights or memos. Questions also send the recent part of that conversation.
-- Your highlights and memos are sent only if you turn on "내 표시와 메모도 보내기" (also send my highlights and memos). It is off by default. A passage you select to ask about is sent with that question.
+- Your highlights and memos are sent only if you choose "내 메모를 반영해 만들기" (make the summary with my memos), or turn on "내 표시와 메모도 보내기" (also send my highlights and memos) for questions, which is off by default. Lines you wrote or edited in a summary are sent along with your memos so that they are not repeated. A passage you select to ask about is sent with that question.
 - Papers set to stay on this device are never sent.
 - The ChatGPT sign-in tokens, summaries, conversations and suggested links stay on your Mac. They are not synced. A link you accept is synced like any other link.
+- Making a summary again replaces only the lines the AI wrote. Lines you wrote or edited stay.
 - Summaries, answers and suggested links cite the sentences they came from, and the app drops any citation that does not match a real sentence. AI can still be wrong, so check the cited sentences.
 
 ## Sentence pair file

@@ -110,22 +110,33 @@ import SwiftUI
       try Task.checkCancellation(); return name
     }
   }
-  func summarize(_ paper: String, _ d: Document, _ lang: Lang, notes: String = "") {
-    guard tasks[paper] == nil else { return }; works[paper] = Work()
+  /// 요약 문서를 만든다. note를 주면 내 표시와 메모를 함께 보고 쓰고, 의문에는 답하거나 연구 질문으로 발전시킨다.
+  func summarize(_ paper: String, _ d: Document, _ lang: Lang, note: Note? = nil, undo: UndoManager? = nil) {
+    guard tasks[paper] == nil else { return }; works[paper] = Work(); load(paper); let kept = saved[paper]
     tasks[paper] = Task {
       do {
-        let (text, cut) = await Task.detached { Digest.input(d) }.value; var got = "", drawn = Date.distantPast
-        let name = try await hear(Digest.instructions + (notes.isEmpty ? "" : Digest.withNotes), [ChatMessage(.user, text + notes)]) {
-          got = $0; if Date().timeIntervalSince(drawn) > 0.12 { drawn = .now; works[paper]?.parts = Digest.parts(got, d, done: false) }
+        let (text, cut, mine, asks) = await Task.detached { () -> (String, Bool, String, [Digest.Question]) in let (t, c) = Digest.input(d), b = note.map { Digest.brief($0, lang, kept: kept) }; return (t, c, b?.text ?? "", b?.questions ?? []) }.value
+        var got = "", drawn = Date.distantPast
+        let name = try await hear(Digest.instructions + (mine.isEmpty ? "" : Digest.rules(asks: !asks.isEmpty)), [ChatMessage(.user, text + mine)]) {
+          got = $0; if Date().timeIntervalSince(drawn) > 0.12 { drawn = .now; works[paper]?.parts = Digest.parts(got, d, asks: asks, done: false) }
         }
-        let s = Summary(parts: Digest.parts(got, d), lang: lang, model: name, at: now(), cut: cut); guard !s.isEmpty else { throw ChatError.badReply }
-        try store.setSummary(s, of: paper); saved[paper] = s; works[paper] = nil
+        let new = Summary(parts: Digest.parts(got, d, asks: asks), lang: lang, model: name, at: now(), cut: cut, noted: !mine.isEmpty).numbered(); guard !new.isEmpty else { throw ChatError.badReply }
+        // 만드는 동안 고친 줄도 남도록 지금 문서에 옮겨 담는다
+        put(saved[paper]?.renewed(by: new) ?? new, of: paper, "요약 만들기", undo); works[paper] = nil
       } catch { works[paper] = Task.isCancelled || error is CancellationError ? nil : Work(error: error as? ChatError ?? .other(error.localizedDescription)) }
       tasks[paper] = nil; await sync()
     }
   }
+  /// 요약 문서를 고친다. ⌘Z로 되돌릴 수 있다.
+  func edit(_ paper: String, _ name: String, _ undo: UndoManager?, _ change: (inout Summary) -> Void) { guard var s = saved[paper] else { return }; change(&s); put(s, of: paper, name, undo) }
+  private func put(_ s: Summary?, of paper: String, _ name: String, _ undo: UndoManager?) {
+    let was = saved[paper]; guard s != was else { return }
+    do { try store.setSummary(s, of: paper) } catch { tell("요약을 저장하지 못했습니다. \(error.localizedDescription)"); return }
+    saved[paper] = s; nonisolated(unsafe) let again = undo
+    undo?.registerUndo(withTarget: self) { a in MainActor.assumeIsolated { a.put(was, of: paper, name, again) } }; undo?.setActionName(name)
+  }
   func stop(_ paper: String) { tasks[paper]?.cancel() }
-  func erase(_ paper: String) { try? store.setSummary(nil, of: paper); saved[paper] = nil; works[paper] = nil }
+  func erase(_ paper: String, undo: UndoManager? = nil) { put(nil, of: paper, "요약 지우기", undo); works[paper] = nil }
 
   /// 함께 보낼 표시와 메모. 켜지 않았으면 비어 있다.
   func notes(of d: Desk) -> String { sendsNotes ? d.source.map { Digest.notes(d.note, $0.0) } ?? "" : "" }
@@ -137,7 +148,8 @@ import SwiftUI
   func ask(_ paper: String, _ text: String, quote: String?, _ d: Document, _ lang: Lang, notes: String) {
     guard !isAsking(paper) else { return }; loadTalk(paper); add(Turn(who: .me, text: text, quote: quote), to: paper, lang); answer(paper, d, lang, notes: notes)
   }
-  private func add(_ t: Turn, to paper: String, _ lang: Lang) { var k = talks[paper] ?? Talk(lang: lang); k.lang = lang; k.turns.append(t); talks[paper] = k; try? store.setTalk(k, of: paper) }
+  private func add(_ t: Turn, to paper: String, _ lang: Lang) { var k = talks[paper] ?? Talk(lang: lang); k.lang = lang; k.turns.append(t); talks[paper] = k; keep(k, of: paper) }
+  private func keep(_ k: Talk?, of paper: String) { do { try store.setTalk(k, of: paper) } catch { tell("대화를 저장하지 못했습니다. \(error.localizedDescription)") } }
   /// 마지막 물음에 답을 받는다. 실패했을 때 다시 부르면 같은 물음을 보낸다.
   func answer(_ paper: String, _ d: Document, _ lang: Lang, notes: String) {
     guard !isAsking(paper), let turns = talks[paper]?.turns, turns.last?.who == .me else { return }; answers[paper] = Answer()
@@ -156,7 +168,7 @@ import SwiftUI
     }
   }
   func hush(_ paper: String) { asking[paper]?.cancel() }
-  func forget(_ paper: String) { talks[paper] = nil; asking[paper]?.cancel(); answers[paper] = nil; try? store.setTalk(nil, of: paper) }
+  func forget(_ paper: String) { talks[paper] = nil; asking[paper]?.cancel(); answers[paper] = nil; keep(nil, of: paper) }
 
   // MARK: 관계 찾기
 
@@ -196,72 +208,6 @@ struct ConnectButton: View {
     if ai.waiting {
       HStack(spacing: 8) { ProgressView().controlSize(.small); Text("브라우저에서 로그인해 주세요").foregroundStyle(Theme.label2); Button("취소") { ai.cancelSignIn() }.buttonStyle(CapsuleStyle()) }
     } else { Button(ai.login.isOn && !ai.login.hasPlan ? "요금제 사용 허용하기" : "ChatGPT로 계속하기") { ai.signIn(consent: ai.login.isOn) }.buttonStyle(CapsuleStyle(prime: true)) }
-  }
-}
-
-/// 논문 탭의 오른쪽에 뜨는 AI 요약. 문장을 누르면 근거가 된 곳으로 간다.
-struct SummaryPanel: View {
-  @Environment(AppModel.self) private var model
-  let desk: Desk, id: String, kept: Bool
-  private var ai: Assistant { model.ai }
-  var body: some View {
-    let work = ai.works[id], busy = ai.isWorking(id), saved = ai.saved[id], parts = busy ? work?.parts ?? [] : saved?.parts ?? []
-    ScrollView {
-      VStack(alignment: .leading, spacing: 0) {
-        if busy { HStack(spacing: 8) { ProgressView().controlSize(.small); Text(parts.isEmpty ? "논문을 읽고 있습니다" : "쓰고 있습니다").foregroundStyle(Theme.label2); Spacer(); Button("멈추기") { ai.stop(id) }.buttonStyle(CapsuleStyle()) }.padding(.bottom, 6) }
-        if let e = work?.error, !busy { Trouble(error: e, title: "요약을 만들지 못했습니다") { make() }.padding(.bottom, 14) }
-        if parts.isEmpty { if !busy { start } } else {
-          ForEach(Array(parts.enumerated()), id: \.offset) { k, p in
-            Text(p.title).font(.system(size: 13, weight: .bold)).padding(.top, k == 0 ? 2 : 20).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
-            ForEach(Array(p.lines.enumerated()), id: \.offset) { _, l in SummaryLine(line: l, pages: pages(l, saved?.lang), live: !busy) { desk.show($0, from: saved?.lang ?? .en) } }
-          }
-          if !busy, let saved { foot(saved).padding(.top, 20) }
-        }
-      }.padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 24).frame(maxWidth: .infinity, alignment: .leading)
-    }
-    .onAppear { ai.load(id) }.modifier(ClaudeWatch())
-  }
-  private func pages(_ l: Summary.Line, _ lang: Lang?) -> [Int?] { guard let d = lang.flatMap({ desk.note.texts[$0] }) else { return l.proofs.map { _ in nil } }; return l.proofs.map { Digest.locate($0, in: d).map { d.sentences[$0].page + 1 } } }
-
-  /// 아직 요약이 없을 때
-  @ViewBuilder private var start: some View {
-    VStack(alignment: .leading, spacing: 12) {
-      Text("AI 요약").font(.title2)
-      if Gate.shuts(ai, kept) { Gate(kept: kept) } else {
-        say("논문을 읽고 문제, 방법, 결과, 한계를 정리합니다. 문장마다 근거가 된 곳으로 갈 수 있습니다.")
-        NotesToggle(count: desk.note.rows.count)
-        Button("요약 만들기") { make() }.buttonStyle(CapsuleStyle(prime: true)).disabled(!desk.ready || desk.note.texts.isEmpty)
-        say("단추를 누르면 논문의 글을 \(ai.engine.firm)에 보냅니다.").font(.callout12); PlanLine()
-      }
-    }.padding(.top, 6)
-  }
-  private func say(_ t: String) -> some View { Text(t).foregroundStyle(Theme.label2).fixedSize(horizontal: false, vertical: true) }
-  private func make() { if let (l, d) = desk.source { ai.summarize(id, d, l, notes: ai.notes(of: desk)) } }
-  private func foot(_ s: Summary) -> some View {
-    VStack(alignment: .leading, spacing: 8) {
-      Rectangle().fill(Theme.separator).frame(height: 0.5)
-      say("AI가 쓴 글이라 틀릴 수 있습니다. 중요한 내용은 근거 문장에서 확인하세요." + (s.cut ? " 논문이 길어 앞부분만 읽고 썼습니다." : ""))
-      say("\(s.model), \(Date(timeIntervalSince1970: s.at / 1000).formatted(date: .abbreviated, time: .shortened))")
-      HStack(spacing: 6) {
-        Button("복사") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(s.markdown, forType: .string) }.buttonStyle(CapsuleStyle())
-        Button("다시 만들기") { make() }.buttonStyle(CapsuleStyle()).disabled(!ai.isOn || kept || !desk.ready)
-        Button("지우기") { ai.erase(id) }.buttonStyle(CapsuleStyle())
-      }
-      if ai.isOn { if !kept { NotesToggle(count: desk.note.rows.count) }; PlanLine() }
-    }.font(.callout12)
-  }
-}
-private struct SummaryLine: View {
-  let line: Summary.Line, pages: [Int?], live: Bool, go: (Summary.Proof) -> Void
-  @State private var hover = false
-  var body: some View {
-    VStack(alignment: .leading, spacing: 5) {
-      Text(line.text).lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-      if live {
-        if line.proofs.isEmpty { Text("근거 문장 없음").font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.label3) } else { ProofChips(items: Array(zip(line.proofs, pages)).map { ($0, $1) }, lit: hover, go: go) }
-      }
-    }
-    .padding(.vertical, 7).padding(.horizontal, 8).frame(maxWidth: .infinity, alignment: .leading).background(hover && live && !line.proofs.isEmpty ? Theme.fill : .clear, in: .rect(cornerRadius: 8)).padding(.horizontal, -8).onHover { hover = $0 }
   }
 }
 
@@ -317,7 +263,7 @@ struct ClaudeWatch: ViewModifier {
 struct NotesToggle: View {
   @Environment(AppModel.self) private var model
   let count: Int
-  var body: some View { @Bindable var ai = model.ai; Toggle("내 표시와 메모도 보내기" + (count > 0 ? " (\(count)개)" : ""), isOn: $ai.sendsNotes).toggleStyle(.checkbox).font(.callout12).help("켜면 칠한 문장과 메모도 AI에 보내 요약과 답에 반영합니다") }
+  var body: some View { @Bindable var ai = model.ai; Toggle("내 표시와 메모도 보내기" + (count > 0 ? " (\(count)개)" : ""), isOn: $ai.sendsNotes).toggleStyle(.checkbox).font(.callout12).help("켜면 칠한 문장과 메모도 AI에 보내 답에 반영합니다") }
 }
 /// 지금 쓰는 AI. 눌러서 바꾼다.
 struct PlanLine: View {
@@ -349,16 +295,26 @@ struct Trouble: View {
     }.padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Theme.fill, in: .rect(cornerRadius: 12))
   }
 }
-/// 근거가 된 쪽으로 가는 작은 단추들
-struct ProofChips: View {
-  let items: [(proof: Summary.Proof, page: Int?)], lit: Bool, go: (Summary.Proof) -> Void
-  var body: some View {
-    HStack(spacing: 4) {
-      ForEach(Array(items.enumerated()), id: \.offset) { _, p in
-        Button { go(p.proof) } label: { Text(p.page.map { "\($0)쪽" } ?? "근거").monospacedDigit().padding(.horizontal, 8).frame(height: 20) }.buttonStyle(RoundStyle(on: lit, tinted: false, shape: Capsule())).foregroundStyle(Theme.blueText).help(p.proof.text).accessibilityLabel("\(p.page.map { "\($0)쪽의 " } ?? "")근거 문장 보기")
-      }
-    }.font(.system(size: 11, weight: .medium)).padding(.leading, -8)
+/// 문장 끝에 작고 흐리게 붙는 출처. 글의 흐름을 끊지 않게 같은 줄에 두고, 같은 쪽의 근거는 하나로 묶는다.
+struct Sources {
+  private(set) var groups: [(label: String, proofs: [Summary.Proof])] = []
+  init(_ proofs: [Summary.Proof], _ pages: [Int?]) {
+    for (k, p) in proofs.enumerated() { let page = k < pages.count ? pages[k] : nil, label = page.map { "\($0)쪽" } ?? "근거"; if let g = groups.firstIndex(where: { $0.label == label }) { groups[g].proofs.append(p) } else { groups.append((label, [p])) } }
   }
+  /// lit이면 누를 수 있다는 것이 보이게 파랗게 한다
+  func after(_ text: AttributedString, size: CGFloat, lit: Bool) -> AttributedString {
+    var out = text
+    for (k, g) in groups.enumerated() {
+      // 앞 낱말과 떨어져 혼자 다음 줄로 넘어가지 않게 줄이 나뉘지 않는 빈칸을 쓴다
+      var gap = AttributedString("\u{00A0}"), a = AttributedString(g.label); gap.font = .system(size: size * 0.72); a.font = .system(size: size * 0.72, weight: .medium); a.foregroundColor = lit ? Theme.blueText : Theme.label3; a.link = URL(string: "proof:\(k)"); out += gap; out += a
+    }
+    return out
+  }
+  func open(_ url: URL) -> [Summary.Proof]? { url.scheme == "proof" ? Int(url.absoluteString.dropFirst(6)).flatMap { groups.indices.contains($0) ? groups[$0].proofs : nil } : nil }
+}
+extension View {
+  /// 글 속의 출처를 누르면 그 근거로 간다
+  func opens(_ s: Sources, _ go: @escaping ([Summary.Proof]) -> Void) -> some View { environment(\.openURL, OpenURLAction { u in if let p = s.open(u) { go(p) }; return .handled }) }
 }
 
 /// 설정의 AI
@@ -369,11 +325,11 @@ struct AISettings: View {
     Form {
       Section {
         Picker("요약과 답을 맡길 AI", selection: $bound.engine) { ForEach(Assistant.Engine.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
-        Toggle("내 표시와 메모도 함께 보내기", isOn: $bound.sendsNotes)
+        Toggle("물을 때 내 표시와 메모도 함께 보내기", isOn: $bound.sendsNotes)
       }
       if ai.engine == .claude { claude(ai, $bound.claudeModel) } else { chatgpt(ai, $bound.model) }
       Section {} footer: {
-        Text("요약을 만들거나, 묻거나, 관계를 찾을 때만 논문의 글을 \(ai.engine.firm)에 보냅니다. 표시와 메모는 위에서 켰을 때만 보내고, ‘이 기기에만 보관’한 논문은 보내지 않습니다. 요약과 대화, 받아들이지 않은 관계는 이 Mac에만 있습니다.").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        Text("요약을 만들거나, 묻거나, 관계를 찾을 때만 논문의 글을 \(ai.engine.firm)에 보냅니다. 표시와 메모는 물을 때 위에서 켰거나, 메모를 반영해 요약을 만들 때만 보내고, ‘이 기기에만 보관’한 논문은 보내지 않습니다. 요약과 대화, 받아들이지 않은 관계는 이 Mac에만 있습니다.").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
       }
     }.formStyle(.grouped).fixedSize(horizontal: false, vertical: true).task { if ai.models.isEmpty { await ai.loadModels() } }.modifier(ClaudeWatch())
   }

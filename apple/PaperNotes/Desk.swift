@@ -5,7 +5,7 @@ import SwiftUI
 
 /// 탭 하나에 연 논문. 원문과 번역 PDF, 핵심 노트, 그 사이를 오가는 일을 맡는다.
 @MainActor @Observable final class Desk {
-  enum Mode: String, CaseIterable { case read = "읽기", note = "핵심 노트", links = "연결" }
+  enum Mode: String, CaseIterable { case read = "읽기", note = "핵심 노트", links = "연결", summary = "AI 요약" }
   /// 아래 도구 막대에서 고른 도구. 펜을 골라 두면 글을 긋는 대로 칠해진다.
   enum Tool: Hashable { case select, pen(Pen), note }
   let paper: String, store: Store, editor: Editor, undo = UndoManager()
@@ -190,13 +190,16 @@ import SwiftUI
     }
   }
   /// 요약의 근거가 된 문장을 보여 준다. 지금 보는 언어에 같은 문장이 있으면 언어를 바꾸지 않는다.
-  func show(_ p: Summary.Proof, from l: Lang) {
+  func show(_ p: Summary.Proof, from l: Lang) { show([p], from: l) }
+  /// 여럿이면 첫 문장의 자리로 가서 모두 밝힌다
+  func show(_ ps: [Summary.Proof], from l: Lang) {
+    guard let p = ps.first else { return }
     // 나중에 원문을 묶었으면 적어 둔 언어와 다를 수 있다
-    guard let (l, n) = [l, l == .en ? .ko : .en].lazy.compactMap({ l in self.note.texts[l].flatMap { Digest.locate(p, in: $0) }.map { (l, $0) } }).first, let own = stock.files.first(where: { $0.lang == l }) else { editor.notice = "논문에서 그 문장을 찾지 못했습니다."; return }
-    leave(); let land = mode != .read; mode = .read; let near = stock.files.first { $0.lang == lang }, ids = shown.contains(l) ? [] : counterpart(note.pairs, l, n)?.ids ?? []
+    guard let l = [l, l == .en ? .ko : .en].first(where: { l in note.texts[l].flatMap { Digest.locate(p, in: $0) } != nil }), let own = stock.files.first(where: { $0.lang == l }) else { editor.notice = "논문에서 그 문장을 찾지 못했습니다."; return }
+    leave(); let land = mode != .read; mode = .read; let near = stock.files.first { $0.lang == lang }, all = ps.compactMap { p in note.texts[l].flatMap { Digest.locate(p, in: $0) } }, ids = shown.contains(l) ? [] : all.flatMap { counterpart(note.pairs, l, $0)?.ids ?? [] }
     Task {
       if !ids.isEmpty, let near { let boxes = await study.places(ids, in: near); if !boxes.isEmpty { lead(to: lang, boxes, land: land); return } }
-      let boxes = await study.places([n], in: own); let turn = !shown.contains(l); if turn { pick?(l) }; lead(to: l, boxes, land: land || turn)
+      let boxes = await study.places(all, in: own); let turn = !shown.contains(l); if turn { pick?(l) }; lead(to: l, boxes, land: land || turn)
     }
   }
   private func lead(to l: Lang, _ boxes: [Box], land: Bool) {
@@ -216,6 +219,7 @@ import SwiftUI
 
   /// 저장할 자리를 묻고 쓴다
   func exportNote(_ title: String) { save(Self.name(title) + ".md") { [note, store, paper] in Data(markdown(title, note.rows, links: try store.links(of: paper)).utf8) } }
+  func exportSummary(_ title: String, _ s: Summary) { save(Self.name(title) + " (요약).md") { Data("# \(title)\n\n\(s.markdown)\n".utf8) } }
   func exportPDF(_ title: String) {
     guard let f = stock.files.first(where: { $0.lang == lang }) ?? stock.files.first else { return }
     save(Self.name(title) + (f.lang == .ko ? " (번역)" : "") + ".pdf") { [store] in try store.annotated(f) ?? { throw CocoaError(.fileReadCorruptFile) }() }

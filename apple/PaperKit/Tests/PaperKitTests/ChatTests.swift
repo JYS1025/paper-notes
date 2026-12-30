@@ -15,7 +15,7 @@ struct DigestTests {
   }
   @Test func readsLinesAndKeepsOnlyRealProofs() {
     let p = Digest.parts("# 한눈에\n- 낮은 랭크로 고친다. [0, 2]\n- 정확도가 3.2% 오른다 [3].\n# 결과\n* 없는 번호와 참고문헌 [99, 4, 1]\n- 근거가 없는 줄이다.\n", paper())
-    #expect(p.map(\.title) == ["한눈에", "결과"]); #expect(p[0].lines[0] == .init(text: "낮은 랭크로 고친다.", proofs: [.init(n: 0, text: "We study low-rank updates."), .init(n: 2, text: "We train two small matrices.")]))
+    #expect(p.map(\.title) == ["한눈에", "결과"]); #expect(p[0].lines[0] == .init(id: "0-0", text: "낮은 랭크로 고친다.", proofs: [.init(n: 0, text: "We study low-rank updates."), .init(n: 2, text: "We train two small matrices.")]))
     #expect(p[0].lines[1].text == "정확도가 3.2% 오른다" && p[0].lines[1].proofs.map(\.n) == [3]); #expect(p[1].lines[0].proofs.map(\.n) == [1]); #expect(p[1].lines[1].proofs.isEmpty)
   }
   @Test func readsSeveralBracketsAndSentencesEndingInBrackets() {
@@ -32,6 +32,32 @@ struct DigestTests {
   @Test func summaryStaysOnThisDevice() throws {
     let f = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), s = try Store(folder: f); defer { try? FileManager.default.removeItem(at: f) }
     let x = Summary(parts: Digest.parts("- 요약 [1]", paper()), lang: .en, model: "m", at: 1, cut: false); try s.setSummary(x, of: "p"); #expect(try s.summary(of: "p") == x); #expect(try s.db.read { try Int.fetchOne($0, sql: "select count(*) from record") } == 0); try s.setSummary(nil, of: "p"); #expect(try s.summary(of: "p") == nil)
+  }
+  @Test func answersMyQuestionsOrTurnsThemIntoResearch() {
+    let asks = [Digest.Question(mark: "m1", about: "왜 두 개?"), .init(mark: "m2", about: "다른 데서도?")]
+    let l = Digest.parts("# 내 의문\n- Q1 | 답 | 저랭크 곱이라서다. [2]\n- Q2 | 연구 질문 | 비전에서도 랭크가 낮은가?\n- Q2|확인 방법|랭크를 바꿔 견준다. [3]\n- Q9 | 답 | 없는 의문\n- 그냥 줄", paper(), asks: asks)[0].lines
+    #expect(l.map(\.kind) == [.answer, .research, .test, .answer, nil] && l.map(\.mark) == ["m1", "m2", "m2", nil, nil]); #expect(l[0].text == "저랭크 곱이라서다." && l[0].proofs.map(\.n) == [2] && l[0].about == "왜 두 개?" && l[2].text == "랭크를 바꿔 견준다.")
+    for half in ["- Q", "- Q1", "- Q1 |", "- Q1 | 연구 질"] { #expect(Digest.parts("# 내 의문\n" + half, paper(), asks: asks, done: false)[0].lines.isEmpty, "\(half)") }
+  }
+  @Test func bringsMyMemosAndSeparatesQuestions() {
+    func row(_ k: Int, _ color: String, _ memo: String) -> Spot { Spot(mark: Mark(id: "f:named:\(k):u", page: 0, quote: ["low-rank", "", "matrices"][k], created: Double(k), kind: nil, ["subtype": "highlight", "color": .string(color), "contents": .string(memo)] as JSON)!, lang: .en, sentences: [k]) }
+    var n = Note(); n.rows = noteRows([row(0, "#ffe066", "중요"), row(2, "#ffb3cc", "")], [.en: paper().sentences], []); var kept = Summary(parts: [.init(title: "방법", lines: [.init(text: "AI 줄"), .init(text: "내 줄", mine: true)])], lang: .en, model: "", at: 0, cut: false)
+    let (t, q) = Digest.brief(n, .en, kept: kept); #expect(q == [.init(mark: "f:named:2:u", about: "matrices")] && t.contains("(핵심) [0]") && t.contains("## 독자의 의문\n- Q1 (의문) [2]") && t.contains("- (방법) 내 줄") && !t.contains("AI 줄"))
+    n.rows = noteRows([row(0, "#ffe066", "이건 왜 그렇지?")], [.en: paper().sentences], []); #expect(Digest.brief(n, .en).questions.map(\.about) == ["이건 왜 그렇지?"]); #expect(Digest.brief(Note(), .en).text.isEmpty && Digest.rules(asks: true).contains("# 내 의문") && !Digest.rules(asks: false).contains("# 내 의문")); kept.parts = []
+  }
+  @Test func editsTheDocumentAndKeepsMineWhenRemade() {
+    var s = Summary(parts: Digest.parts("# 방법\n- 하나 [1]\n- 둘\n# 결과\n- 셋", paper()), lang: .en, model: "m", at: 1, cut: false).numbered(); let m = s.parts[0].lines.map(\.id)
+    s.write(m[0], " 하나를 고침 "); #expect(s.parts[0].lines[0].text == "하나를 고침" && s.parts[0].lines[0].mine && s.parts[0].lines[0].proofs.count == 1); s.write(m[1], "둘"); #expect(!s.parts[0].lines[1].mine)
+    let new = s.add("새 줄", to: s.parts[0].id, after: m[0])!; #expect(s.parts[0].lines.map(\.text) == ["하나를 고침", "새 줄", "둘"]); s.move(new, by: 1); s.move(new, by: 1); #expect(s.parts[1].lines.map(\.text) == ["새 줄", "셋"]); s.move(new, by: -1); #expect(s.parts[0].lines.last?.id == new)
+    s.write(m[1], ""); #expect(s.parts[0].lines.count == 2); s.rename(s.parts[1].id, "실험"); let p = s.addPart("내 생각")!; s.add("메모", to: p); #expect(s.add("  ", to: p) == nil && s.hasMine)
+    let r = s.renewed(by: Summary(parts: Digest.parts("# 방법\n- 새 하나\n# 결과\n- 새 셋", paper()), lang: .en, model: "n", at: 2, cut: false).numbered())
+    #expect(r.model == "n" && r.parts.map(\.title) == ["방법", "결과", "내 생각"] && r.parts[0].lines.map(\.text) == ["새 하나", "하나를 고침", "새 줄"] && r.parts[1].lines.map(\.text) == ["새 셋"]); #expect(Set(r.parts.flatMap(\.lines).map(\.id)).count == 5)
+    s.remove(line: new); s.remove(part: p); #expect(s.parts.count == 2 && s.parts[0].lines.count == 1)
+  }
+  @Test func readsOldSummariesAndWritesMarkdown() throws {
+    let old = #"{"parts":[{"title":"방법","lines":[{"text":"예전 줄","proofs":[{"n":1,"text":"x"}]}]}],"lang":"en","model":"m","at":1,"cut":false}"#, s = try JSONDecoder().decode(Summary.self, from: Data(old.utf8)); #expect(s.parts[0].lines[0].text == "예전 줄" && !s.parts[0].lines[0].id.isEmpty && !s.parts[0].lines[0].mine && s.noted == nil)
+    let d = Summary(parts: [.init(title: "내 의문", lines: [.init(text: "답이다", kind: .answer, about: "왜?"), .init(text: "질문", kind: .research, about: "왜?"), .init(text: "다음", kind: .answer, about: "또?")])], lang: .en, model: "", at: 0, cut: false)
+    #expect(d.markdown == "## 내 의문\n\n> 왜?\n\n- **답:** 답이다\n- **연구 질문:** 질문\n\n> 또?\n\n- **답:** 다음")
   }
   @Test func readsAnswersInBlocks() {
     let b = Inquiry.blocks("논문은 **낮은 랭크**를 가정한다. [[2, 0]]\n이어지는 줄이다.\n\n- 첫째 [[1]]\n- 둘째 [0, 1] 범위다 [[3]] [[1]]\n1. 번호 줄\n## 작은 제목\n```\na [[1]]\n```\n[[2]]")

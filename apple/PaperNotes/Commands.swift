@@ -19,20 +19,20 @@ extension Desk {
 
 /// 논문 탭에서 하는 일. 메뉴 막대, 단축키, 도움말의 단축키 표가 모두 이 목록을 본다.
 @MainActor enum Command: String, CaseIterable, Identifiable {
-  case read, note, links, panel, summary, ask, original, translation, both, zoomIn, zoomOut, actual, fit
+  case read, note, links, digest, panel, summary, ask, original, translation, both, zoomIn, zoomOut, actual, fit
   case find, next, previous
   case back, forward, before, after, page
   case key, method, result, question, underline, memo, stick, erase
 
   nonisolated var id: String { rawValue }
   struct Key { var symbol: KeyEquivalent, mods: EventModifiers, code: UInt16, label: String }
-  static let view: [Command] = [.read, .note, .links], pdf: [Command] = [.original, .translation, .both], zoom: [Command] = [.zoomIn, .zoomOut, .actual, .fit], finds: [Command] = [.find, .next, .previous], moves: [Command] = [.back, .forward], pages: [Command] = [.before, .after, .page], marks: [Command] = [.key, .method, .result, .question, .underline], memos: [Command] = [.memo, .stick]
+  static let view: [Command] = [.read, .note, .links, .digest], pdf: [Command] = [.original, .translation, .both], zoom: [Command] = [.zoomIn, .zoomOut, .actual, .fit], finds: [Command] = [.find, .next, .previous], moves: [Command] = [.back, .forward], pages: [Command] = [.before, .after, .page], marks: [Command] = [.key, .method, .result, .question, .underline], memos: [Command] = [.memo, .stick]
   /// 도움말의 단축키 표에 쓰는 묶음
   static let groups: [(String, [Command])] = [("보기", view + [.panel, .summary, .ask] + pdf + zoom), ("이동", moves + [.page]), ("찾기", finds), ("표시", marks + memos + [.erase])]
 
   func title(_ d: Desk? = nil) -> String {
     switch self {
-    case .read: "읽기"; case .note: "핵심 노트"; case .links: "연결"; case .panel: d?.showsNote == true ? "옆 패널 가리기" : "옆 패널 보기"; case .summary: "AI 요약"; case .ask: "AI에 묻기"; case .original: "원문"; case .translation: "번역"; case .both: "원문과 번역 나란히"
+    case .read: "읽기"; case .note: "핵심 노트"; case .links: "연결"; case .digest: "AI 요약"; case .panel: d?.showsNote == true ? "옆 패널 가리기" : "옆 패널 보기"; case .summary: "옆에서 AI 요약 보기"; case .ask: "AI에 묻기"; case .original: "원문"; case .translation: "번역"; case .both: "원문과 번역 나란히"
     case .zoomIn: "확대"; case .zoomOut: "축소"; case .actual: "실제 크기"; case .fit: "창에 맞추기"; case .find: "본문에서 찾기…"; case .next: "다음 찾기"; case .previous: "이전 찾기"
     case .back: "뒤로"; case .forward: "앞으로"; case .before: "이전 쪽"; case .after: "다음 쪽"; case .page: "쪽으로 이동…"
     case .key: Pen.key.name; case .method: Pen.method.name; case .result: Pen.result.name; case .question: Pen.question.name; case .underline: "밑줄"; case .memo: "칠하고 메모 쓰기"; case .stick: "이 쪽에 메모 붙이기"; case .erase: "표시 지우기"
@@ -41,7 +41,7 @@ extension Desk {
   /// code는 자판에서의 자리다. 한글 자판에서도 같은 단축키가 듣게 한다.
   var shortcut: Key? {
     switch self {
-    case .read: Key(symbol: "1", mods: .command, code: 18, label: "⌘1"); case .note: Key(symbol: "2", mods: .command, code: 19, label: "⌘2"); case .links: Key(symbol: "3", mods: .command, code: 20, label: "⌘3")
+    case .read: Key(symbol: "1", mods: .command, code: 18, label: "⌘1"); case .note: Key(symbol: "2", mods: .command, code: 19, label: "⌘2"); case .links: Key(symbol: "3", mods: .command, code: 20, label: "⌘3"); case .digest: Key(symbol: "4", mods: .command, code: 21, label: "⌘4")
     case .panel: Key(symbol: "n", mods: [.option, .command], code: 45, label: "⌥⌘N")
     case .summary: Key(symbol: "s", mods: [.option, .command], code: 1, label: "⌥⌘S")
     case .ask: Key(symbol: "a", mods: [.option, .command], code: 0, label: "⌥⌘A")
@@ -57,7 +57,7 @@ extension Desk {
     guard let d else { return false }
     let r = d.active
     return switch self {
-    case .read, .note, .links, .panel, .summary, .ask, .find: true
+    case .read, .note, .links, .digest, .panel, .summary, .ask, .find: true
     case .original: d.has(.en); case .translation: d.has(.ko); case .both: d.has(.en) && d.has(.ko)
     case .zoomIn, .zoomOut, .actual, .fit, .page: r != nil
     case .next, .previous: !(r?.hits.isEmpty ?? true)
@@ -71,7 +71,7 @@ extension Desk {
   func run(_ d: Desk) {
     let r = d.active
     switch self {
-    case .read: d.mode = .read; case .note: d.mode = .note; case .links: d.mode = .links; case .panel: d.showsNote.toggle()
+    case .read: d.mode = .read; case .note: d.mode = .note; case .links: d.mode = .links; case .digest: d.mode = .summary; case .panel: d.showsNote.toggle()
     case .summary: if d.mode != .read { d.mode = .read }; d.panel = .summary; d.showsNote = true
     case .ask: d.ask(about: r?.selected)
     case .original: d.pick?(.en); case .translation: d.pick?(.ko); case .both: d.sideBySide()

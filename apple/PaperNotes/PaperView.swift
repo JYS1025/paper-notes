@@ -32,6 +32,7 @@ struct PaperView: View {
         SplitPair(files: desk.shown.compactMap { l in files.first { $0.lang == l } }) { pane($0, paper, front && desk.mode == .read) }
           .opacity(desk.mode == .read ? 1 : 0).allowsHitTesting(desk.mode == .read).accessibilityHidden(desk.mode != .read)
         if desk.mode == .note { NoteDocument(desk: desk, paper: paper) }
+        if desk.mode == .summary { SummaryPage(desk: desk, paper: paper) }
         if desk.mode == .links { PaperGraph(paper: paper, pick: $picked) { model.open($0) } }
         VStack(spacing: 8) {
           PaperBar(desk: desk, paper: paper, langs: langs)
@@ -44,8 +45,10 @@ struct PaperView: View {
     } trailing: {
       if desk.mode == .links { GraphPanel(pick: $picked, center: id) { model.open($0) } } else {
         VStack(spacing: 0) {
-          Pill(label: "옆 패널", options: Desk.Panel.allCases.map { ($0, $0.rawValue) }, value: $desk.panel, wide: true).padding(10)
-          switch desk.panel { case .note: NotePanel(desk: desk); case .summary: SummaryPanel(desk: desk, id: paper.id, kept: paper.keptHere); case .ask: AskPanel(desk: desk, id: paper.id, kept: paper.keptHere) }
+          // 요약을 크게 보는 동안에는 옆에 노트나 대화를 둔다
+          let page = desk.mode == .summary, now = page && desk.panel == .summary ? .note : desk.panel
+          Pill(label: "옆 패널", options: Desk.Panel.allCases.filter { !page || $0 != .summary }.map { ($0, $0.rawValue) }, value: Binding(get: { now }, set: { desk.panel = $0 }), wide: true).padding(10)
+          switch now { case .note: NotePanel(desk: desk); case .summary: SummaryPanel(desk: desk, id: paper.id, kept: paper.keptHere); case .ask: AskPanel(desk: desk, id: paper.id, kept: paper.keptHere) }
         }
       }
     }
@@ -81,7 +84,7 @@ private struct PaperBar: View {
   let paper: Paper, langs: [Lang]
   @State private var width = 900.0
   var body: some View {
-    let float = desk.mode == .read, tight = width < (langs.count > 1 && float ? 700 : 560)
+    let float = desk.mode == .read, tight = width < (langs.count > 1 && float ? 780 : 640)
     ZStack {
       HStack(spacing: 8) {
         HStack(spacing: 0) {
@@ -212,8 +215,10 @@ struct PDFScene: View {
 struct ExportButtons: View {
   let desk: Desk?, title: String
   var body: some View {
+    let ai = AppModel.shared.ai, doc = desk.flatMap { ai.saved[$0.paper] }
     Button("표시를 담은 PDF…") { desk?.exportPDF(title) }
     Button("핵심 노트 (Markdown)…") { desk?.exportNote(title) }.disabled(desk?.note.rows.isEmpty ?? true)
+    Button("AI 요약 (Markdown)…") { if let doc { desk?.exportSummary(title, doc) } }.disabled(doc == nil)
   }
 }
 struct PDFPane: NSViewRepresentable {
