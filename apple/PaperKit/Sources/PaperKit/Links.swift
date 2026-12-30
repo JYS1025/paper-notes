@@ -3,7 +3,7 @@ import Foundation
 import GRDB
 
 /// 두 논문이 이어진 까닭. 이름은 웹 앱의 src/views/Graph.tsx와 같다.
-public enum Relation: String, Sendable, CaseIterable, Identifiable {
+public enum Relation: String, Codable, Sendable, CaseIterable, Identifiable {
   case support, extend, contrast, same, cite
   public var id: String { rawValue }
   public var name: String { switch self { case .support: "근거가 됨"; case .extend: "확장함"; case .contrast: "다르게 봄"; case .same: "같은 문제"; case .cite: "인용함" } }
@@ -13,9 +13,12 @@ public struct PaperLink: Identifiable, Sendable, Hashable {
   public var id: String, from: String, to: String, relation: Relation, reason: String
   /// 근거로 고른 표시들. 웹 앱은 모르는 항목이지만 그대로 지켜 준다.
   public var marks: [String]
-  public init(id: String = UUID().uuidString.lowercased(), from: String, to: String, relation: Relation, reason: String = "", marks: [String] = []) { (self.id, self.from, self.to, self.relation, self.reason, self.marks) = (id, from, to, relation, reason, marks) }
+  /// AI가 찾은 근거 문장과, AI의 제안에서 온 연결인지
+  public var proofs: [Evidence], byAI: Bool
+  public init(id: String = UUID().uuidString.lowercased(), from: String, to: String, relation: Relation, reason: String = "", marks: [String] = [], proofs: [Evidence] = [], byAI: Bool = false) { (self.id, self.from, self.to, self.relation, self.reason, self.marks, self.proofs, self.byAI) = (id, from, to, relation, reason, marks, proofs, byAI) }
   init(id: String, _ f: Fields) {
-    self.init(id: id, from: f["from"]?.string ?? "", to: f["to"]?.string ?? "", relation: f["relation"]?.string.flatMap(Relation.init) ?? .cite, reason: f["reason"]?.string ?? "", marks: f["marks"]?.array.compactMap(\.string) ?? [])
+    self.init(id: id, from: f["from"]?.string ?? "", to: f["to"]?.string ?? "", relation: f["relation"]?.string.flatMap(Relation.init) ?? .cite, reason: f["reason"]?.string ?? "", marks: f["marks"]?.array.compactMap(\.string) ?? [],
+      proofs: f["proofs"]?.array.compactMap { e in e["paper"].string.flatMap { p in e["text"].string.map { Evidence(paper: p, lang: e["lang"].string.flatMap(Lang.init) ?? .en, n: e["n"].int ?? 0, text: $0) } } } ?? [], byAI: f["by"]?.string == "ai")
   }
   public func other(than paper: String) -> String { from == paper ? to : from }
   public func touches(_ paper: String) -> Bool { from == paper || to == paper }
@@ -29,9 +32,10 @@ extension Store {
     try db.write { db in
       let all = try Self.all(db, .link, PaperLink.init)
       if all.contains(where: { $0.id != l.id && $0.relation == l.relation && $0.from == l.from && $0.to == l.to }) { throw LinkError.repeated }
-      var f = try Self.fields(db, .link, l.id) ?? ["by": "me"]
+      var f = try Self.fields(db, .link, l.id) ?? ["by": l.byAI ? "ai" : "me"]
       f["from"] = .string(l.from); f["to"] = .string(l.to); f["relation"] = .string(l.relation.rawValue); f["reason"] = .string(l.reason.trimmed); f["deletedAt"] = .null
       if !l.marks.isEmpty || f["marks"] != nil { f["marks"] = .array(l.marks.map { .string($0) }) }
+      if !l.proofs.isEmpty || f["proofs"] != nil { f["proofs"] = .array(l.proofs.map { ["paper": .string($0.paper), "lang": .string($0.lang.rawValue), "n": .number(Double($0.n)), "text": .string($0.text)] }) }
       f["updatedAt"] = .number(now()); try Self.put(db, .link, l.id, f)
     }
   }

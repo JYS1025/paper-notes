@@ -192,7 +192,7 @@ import SwiftUI
   /// 요약의 근거가 된 문장을 보여 준다. 지금 보는 언어에 같은 문장이 있으면 언어를 바꾸지 않는다.
   func show(_ p: Summary.Proof, from l: Lang) {
     // 나중에 원문을 묶었으면 적어 둔 언어와 다를 수 있다
-    guard let (l, n) = [l, l == .en ? .ko : .en].lazy.compactMap({ l in self.note.texts[l].flatMap { Digest.locate(p, in: $0) }.map { (l, $0) } }).first, let own = stock.files.first(where: { $0.lang == l }) else { editor.notice = "논문에서 그 문장을 찾지 못했습니다. 요약을 다시 만들어 보세요."; return }
+    guard let (l, n) = [l, l == .en ? .ko : .en].lazy.compactMap({ l in self.note.texts[l].flatMap { Digest.locate(p, in: $0) }.map { (l, $0) } }).first, let own = stock.files.first(where: { $0.lang == l }) else { editor.notice = "논문에서 그 문장을 찾지 못했습니다."; return }
     leave(); let land = mode != .read; mode = .read; let near = stock.files.first { $0.lang == lang }, ids = shown.contains(l) ? [] : counterpart(note.pairs, l, n)?.ids ?? []
     Task {
       if !ids.isEmpty, let near { let boxes = await study.places(ids, in: near); if !boxes.isEmpty { lead(to: lang, boxes, land: land); return } }
@@ -205,7 +205,8 @@ import SwiftUI
       // 방금 연 PDF는 준비될 때까지 기다린다
       for _ in 0..<40 where readers[l] == nil { try? await Task.sleep(for: .milliseconds(50)) }
       guard let r = readers[l] else { return }
-      leader = l; if land { r.land(.init(page: b.page, x: b.rect.minX, y: max(1, b.rect.minY)), flash: boxes) } else { r.go(boxes) }
+      // 막 연 PDF는 아직 자리를 잡는 중이라, 그 일이 끝난 뒤에 밝혀야 지워지지 않는다
+      leader = l; if land || r.opening { r.land(.init(page: b.page, x: b.rect.minX, y: max(1, b.rect.minY)), flash: boxes) } else { r.go(boxes) }
     }
   }
   func lead(to l: Lang, page: Int) { leader = l; readers[l]?.land(.init(page: page, x: 0, y: 0)) }

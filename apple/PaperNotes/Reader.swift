@@ -95,7 +95,7 @@ enum Palette: Equatable { case selection(CGRect), mark(String, CGRect, memo: Boo
     landing = Task { [weak self] in
       for wait in [40, 60, 100, 200, 300] { try? await Task.sleep(for: .milliseconds(wait)); guard let self, opening, !Task.isCancelled else { break }; put(s, f) }
       if Task.isCancelled { return }
-      self?.opening = false; self?.turned(); self?.flash(boxes)
+      self?.opening = false; self?.turned(); if !boxes.isEmpty { self?.flash(boxes) }
     }
   }
   private func put(_ s: Track.Spot, _ f: CGFloat) { if s.y <= 0 { toTop(of: s.page) } else { align(s, at: f) } }

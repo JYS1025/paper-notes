@@ -153,7 +153,7 @@ import PDFKit
     case "settings": NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil); try? await Task.sleep(for: .milliseconds(700)); return NSApp.windows.filter(\.isVisible).map(\.title).joined(separator: ", ")
     case "twins": return m.twins.map { "\(m.paper($0.paper)?.title ?? "") ~ \($0.other.title)" }.joined(separator: "\n")
     case "bundle": if a.count > 2, let from = find(a[1]), let into = find(a[2]) { m.twins = []; m.bundle(from.id, into.id, undo: nil); return m.notice ?? "ok" }; if let t = m.twins.first { m.twins.removeFirst(); m.bundle(t.paper, t.other.id, undo: nil) }; return m.notice ?? "ok"
-    case "keep": guard let p = find(a[1]) else { return "없음" }; m.keep([p.id], true); return "ok"
+    case "keep": guard let p = find(a[1]) else { return "없음" }; m.keep([p.id], a.count < 3 || a[2] != "0"); return "ok"
     case "bundle2": guard let p = find(a[1]), let q = find(a[2]) else { return "없음" }; m.notice = nil; m.bundle(p.id, q.id, undo: nil); return m.notice ?? "ok"
     case "separate": guard let p = find(a[1]) else { return "없음" }; m.separate(p.id, undo: nil); return "ok"
     case "addto": guard let p = find(a[1]) else { return "없음" }; m.notice = nil; m.add(a.dropFirst(2).map { URL(fileURLWithPath: $0) }, to: p.id); try? await Task.sleep(for: .milliseconds(300)); while m.adding > 0 { try? await Task.sleep(for: .milliseconds(50)) }; try? await Task.sleep(for: .milliseconds(700)); return m.notice ?? "ok"
@@ -203,6 +203,15 @@ import PDFKit
       case "hush": if let p = find(a[2]) { ai.hush(p.id); await wait { !ai.isAsking(p.id) } }; return "ok"
       case "forget": if let p = find(a[2]) { ai.forget(p.id) }; return "ok"
       case "quote": guard let p = find(a[2]), let d = Desk.open[p.id] else { return "없음" }; return "\(d.panel.rawValue) \(d.quote ?? "-")"
+      case "seek": // 관계 찾기. 논문 이름을 주면 그 논문과 다른 논문 사이만 본다
+        let f = a.count > 2 && !a[2].isEmpty ? find(a[2])?.id : nil, key = f ?? "graph-\(m.graph.folder ?? "")"; ai.seek(key, m.library.papers, focus: f, links: m.library.links); if a.count > 3 { try? await Task.sleep(for: .milliseconds(Int(a[3])!)); return "찾는 중 \(ai.isSeeking(key))" }; await wait { !ai.isSeeking(key) }; if let e = ai.searches[key]?.error { return "오류 \(e.text)" }; fallthrough
+      case "hints": return ai.hints.isEmpty ? "제안 없음" : ai.hints.map { h in "\(m.paper(h.from)?.title.prefix(12) ?? "?") -\(h.relation.name)-> \(m.paper(h.to)?.title.prefix(12) ?? "?") | \(h.reason) | \(h.proofs.map { "\(m.paper($0.paper)?.title.prefix(5) ?? "?")\($0.n)" }.joined(separator: ","))" }.joined(separator: "\n")
+      case "stopseek": let key = a.count > 2 ? find(a[2])?.id ?? "graph-" : "graph-"; ai.stopSeeking(key); await wait { !ai.isSeeking(key) }; return "ok"
+      case "hint": // 제안을 하나 만들어 둔다: 논문, 논문, 관계, 이유
+        guard let p = find(a[2]), let q = find(a[3]), let r = Relation(rawValue: a[4]) else { return "없음" }; let e = [p, q].compactMap { p in (try? m.store.document(of: p.id)).flatMap { d in d.map { Evidence(paper: p.id, lang: $0.0, n: 1, text: $0.1.sentences[1].text) } } }; try? m.store.setHint(Hint(from: p.id, to: q.id, relation: r, reason: a[5], proofs: e, model: "시험")); ai.loadHints(); return "\(ai.hints.count)"
+      case "accept": if let h = ai.hints[safe: Int(a[2])!] { m.accept(h, undo: m.undo) }; return m.notice ?? "ok"
+      case "pass": if let h = ai.hints[safe: Int(a[2])!] { m.pass(h) }; return m.notice ?? "ok"
+      case "prove": guard let h = ai.hints[safe: Int(a[2])!], let e = h.proofs[safe: Int(a[3])!] else { return "없음" }; m.reveal(e); for _ in 0..<80 { try? await Task.sleep(for: .milliseconds(50)); if Desk.open[e.paper]?.active?.flashing ?? 0 > 0 { break } }; guard let d = Desk.open[e.paper] else { return "안 열림" }; return "\(m.paper(e.paper)?.title.prefix(12) ?? "") \(d.mode.rawValue) \((d.active?.page ?? -1) + 1)쪽 밝힌 곳 \(d.active?.flashing ?? 0) | \(e.text.prefix(50))"
       case "goto": guard let p = find(a[2]), let d = Desk.open[p.id], let k = ai.talks[p.id], let q = k.turns.last?.proofs.first else { return "근거 없음" }; d.show(q, from: k.lang); try? await Task.sleep(for: .milliseconds(900)); return "\(d.lang.rawValue) \(d.active.map { $0.page + 1 } ?? 0)쪽 밝힌 곳 \(d.active?.flashing ?? 0) | \(q.text.prefix(50))"
       case "proof": guard let p = find(a[2]), let d = Desk.open[p.id], let s = ai.saved[p.id] else { return "없음" }; let l = s.parts.flatMap(\.lines)[Int(a[3])!]; guard let q = l.proofs.first else { return "근거 없음" }; d.show(q, from: s.lang); try? await Task.sleep(for: .milliseconds(900))
         var at: [String] = []; for l in d.shown { if let x = d.readers[l]?.spot()?.spot { at.append("\(l.rawValue) \(x.page + 1)쪽 y\(Int(x.y))") } }
@@ -285,4 +294,5 @@ import PDFKit
     return nil
   }
 }
+private extension Array { subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil } }
 #endif

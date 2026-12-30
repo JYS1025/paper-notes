@@ -25,6 +25,8 @@ public final class Store: Sendable {
     m.registerMigration("3") { try $0.execute(sql: "create table summary (paper text primary key, data text not null)") }
     // 논문을 두고 AI와 나눈 말. 이것도 이 기기에만 둔다.
     m.registerMigration("4") { try $0.execute(sql: "create table talk (paper text primary key, data text not null)") }
+    // AI가 제안한 관계. 받아들이기 전에는 이 기기에만 둔다.
+    m.registerMigration("5") { try $0.execute(sql: "create table hint (id text primary key, data text not null)") }
     try m.migrate(db)
   }
   public static func standard() throws -> Store { try Store(folder: .applicationSupportDirectory.appending(path: "PaperNotes", directoryHint: .isDirectory)) }

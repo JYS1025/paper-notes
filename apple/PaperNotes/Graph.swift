@@ -35,7 +35,10 @@ extension Relation {
 /// 점과 선을 그리는 판. 전체 그래프와 논문별 연결이 함께 쓴다.
 struct GraphBoard: View {
   @Environment(\.accessibilityReduceMotion) private var still
-  let papers: [Paper], links: [PaperLink], colors: [String: Color]
+  let papers: [Paper], links: [PaperLink]
+  /// 아직 받아들이지 않은 AI의 제안. 옅은 점선으로 그린다.
+  var faint: Set<String> = []
+  let colors: [String: Color]
   /// 가운데에 둘 논문. 주면 확대와 끌기 없이 창에 맞춰 놓는다.
   var center: String?
   var state: GraphState?
@@ -110,11 +113,13 @@ struct GraphBoard: View {
     guard let a = at[l.from], let b = at[l.to], let p = papers.first(where: { $0.id == l.from }), let q = papers.first(where: { $0.id == l.to }) else { return }
     let d = hypot(b.x - a.x, b.y - a.y); guard d > 1 else { return }
     let u = CGVector(dx: (b.x - a.x) / d, dy: (b.y - a.y) / d), from = edge(p, a, u, d), to = edge(q, b, CGVector(dx: -u.dx, dy: -u.dy), d)
-    let chosen = pick == .link(l.id), shown = on(l) && (found == nil || found!.contains(l.from) || found!.contains(l.to)); var line = Path(); line.move(to: from); line.addLine(to: to)
-    c.opacity = shown ? 1 : 0.15; c.stroke(line, with: .color(l.relation.color), style: StrokeStyle(lineWidth: chosen ? 3.6 : 2, lineCap: .round, dash: l.relation.dash))
+    let guess = faint.contains(l.id), chosen = pick == .link(l.id), shown = on(l) && (found == nil || found!.contains(l.from) || found!.contains(l.to)); var line = Path(); line.move(to: from); line.addLine(to: to)
+    c.opacity = shown ? (guess && !chosen ? 0.6 : 1) : 0.15; c.stroke(line, with: .color(l.relation.color), style: StrokeStyle(lineWidth: chosen ? 3.6 : 2, lineCap: .round, dash: guess ? [0.5, 6] : l.relation.dash))
     if l.relation.directed { var h = Path(); h.move(to: to); for s in [-1.0, 1.0] { h.move(to: to); h.addLine(to: CGPoint(x: to.x - u.dx * 9 + s * u.dy * 5, y: to.y - u.dy * 9 - s * u.dx * 5)) }; c.stroke(h, with: .color(l.relation.color), style: StrokeStyle(lineWidth: chosen ? 3 : 2, lineCap: .round)) }
     if shown && (center != nil || pick != nil) {
-      let t = c.resolve(Text(l.relation.name).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(l.relation.color)), m = CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2), s = t.measure(in: CGSize(width: 120, height: 30))
+      // 옅은 제안이라도 이름표는 또렷하게 그려 선이 비치지 않게 한다
+      c.opacity = 1
+      let t = c.resolve(Text(guess ? "AI: \(l.relation.name)" : l.relation.name).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(l.relation.color)), m = CGPoint(x: (from.x + to.x) / 2, y: (from.y + to.y) / 2), s = t.measure(in: CGSize(width: 120, height: 30))
       c.fill(Path(roundedRect: CGRect(x: m.x - s.width / 2 - 5, y: m.y - s.height / 2 - 1, width: s.width + 10, height: s.height + 2), cornerRadius: 5), with: .color(Theme.bg)); c.draw(t, at: m)
     }
   }
@@ -125,7 +130,7 @@ struct GraphBoard: View {
     return CGPoint(x: c.x + u.dx * t, y: c.y + u.dy * t)
   }
   private func node(_ p: Paper, dim: Bool) -> some View {
-    let r = radius(p), on = pick == .paper(p.id), n = links.count { $0.touches(p.id) }
+    let r = radius(p), on = pick == .paper(p.id), n = links.count { $0.touches(p.id) && !faint.contains($0.id) }
     return ZStack {
       Circle().fill(p.status == .todo ? Theme.bg : colors[p.folderIds.first ?? ""] ?? Self.plain)
         .overlay(Circle().strokeBorder(on ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(0.75)), style: StrokeStyle(lineWidth: on ? 3.5 : 1.4, dash: p.status == .todo && !on ? [3, 3] : []))).frame(width: r * 2, height: r * 2)
@@ -170,9 +175,11 @@ struct LibraryGraph: View {
   let open: (String) -> Void
   private var papers: [Paper] { model.graph.folder.map { model.library.papers(in: $0) } ?? model.library.papers }
   private var links: [PaperLink] { let ids = Set(papers.map(\.id)); return model.library.links.filter { ids.contains($0.from) && ids.contains($0.to) && (model.graph.relation == nil || $0.relation == model.graph.relation) } }
+  private var hints: [PaperLink] { model.hints(among: Set(papers.map(\.id))).filter { model.graph.relation == nil || $0.relation == model.graph.relation }.map(\.link) }
 
   var body: some View {
-    GraphBoard(papers: papers, links: links, colors: GraphBoard.colors(model.library), state: model.graph, found: found, pick: $pick, open: open)
+    let links = links, hints = hints
+    GraphBoard(papers: papers, links: links + hints, faint: Set(hints.map(\.id)), colors: GraphBoard.colors(model.library), state: model.graph, found: found, pick: $pick, open: open)
       .background(Theme.bg)
       .overlay(alignment: .bottomLeading) { legend }
       .overlay { if papers.isEmpty { Blank(icon: "point.3.connected.trianglepath.dotted", title: "아직 논문이 없습니다", text: "라이브러리에 논문을 넣으면 이곳에 나타납니다.") } }
@@ -202,6 +209,7 @@ struct GraphPanel: View {
     ScrollView {
       Group {
         if case .link(let id) = pick, let l = model.library.links.first(where: { $0.id == id }) { LinkDetail(link: l, open: open) { pick = nil } }
+        else if case .link(let id) = pick, let h = model.ai.hints.first(where: { $0.id == id }) { HintDetail(hint: h, open: open) { pick = nil } }
         else if case .paper(let id) = pick, let p = model.paper(id) { about(p) } else if let center, let p = model.paper(center) { about(p) } else { overall }
       }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -212,6 +220,7 @@ struct GraphPanel: View {
       Text(g.folder.flatMap { id in model.library.folders.first { $0.id == id }?.name } ?? "읽은 논문 전체").font(.title3)
       Text("논문 \(papers.count)편, 연결 \(model.library.links.count { ids.contains($0.from) && ids.contains($0.to) })개").foregroundStyle(Theme.label2)
       Text("논문을 누르면 이어진 논문이, 선을 누르면 이은 까닭이 나옵니다. 두 번 누르면 논문이 열립니다.").foregroundStyle(Theme.label2).padding(.top, 8)
+      Hints(papers: papers, focus: nil, pick: $pick)
     }
   }
   private func about(_ p: Paper) -> some View {
@@ -233,6 +242,100 @@ struct GraphPanel: View {
           Rectangle().fill(Theme.separator).frame(height: 0.5)
         }
       }
+      if model.library.papers.count > 1 { Hints(papers: model.library.papers, focus: p.id, pick: $pick) }
+    }
+  }
+}
+/// AI가 찾은 관계와, 찾게 하는 단추
+private struct Hints: View {
+  @Environment(AppModel.self) private var model
+  let papers: [Paper], focus: String?
+  @Binding var pick: GraphPick?
+  @State private var asks = false
+  var body: some View {
+    let ai = model.ai, key = focus ?? "graph-\(model.graph.folder ?? "")", able = papers.filter { !$0.keptHere }, kept = focus.flatMap(model.paper)?.keptHere == true, hints = model.hints(among: Set(papers.map(\.id)), focus: focus), search = ai.searches[key], busy = ai.isSeeking(key)
+    VStack(alignment: .leading, spacing: 0) {
+      if !hints.isEmpty {
+        Text("AI가 찾은 관계 \(hints.count)개").font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.label2).padding(.bottom, 5); Rectangle().fill(Theme.separator).frame(height: 0.5)
+        ForEach(hints) { h in HintRow(hint: h, focus: focus, from: model.paper(h.from)?.title ?? "", to: model.paper(h.to)?.title ?? "") { pick = .link(h.id) }; Rectangle().fill(Theme.separator).frame(height: 0.5) }
+      }
+      VStack(alignment: .leading, spacing: 10) {
+        if kept { say("‘이 기기에만 보관’한 논문은 AI에 보내지 않습니다.") } else if able.count > 1 {
+          if busy { HStack(spacing: 8) { ProgressView().controlSize(.small); say("논문 \(search?.count ?? 0)편을 견주고 있습니다"); Spacer(minLength: 0); Button("멈추기") { ai.stopSeeking(key) }.buttonStyle(CapsuleStyle()) } } else {
+            if let e = search?.error { Trouble(error: e, title: "관계를 찾지 못했습니다") { seek(key) } }
+            if search?.found == 0 { say(hints.isEmpty ? "근거가 분명한 관계를 찾지 못했습니다." : "새로 찾은 관계가 없습니다.") }
+            if let left = search?.left, left > 0 { say("논문이 많아 \(left)편은 견주지 못했습니다. 폴더로 걸러 보면 나누어 찾을 수 있습니다.") }
+            if ai.isOn {
+              if search?.error == nil { Button { seek(key) } label: { Label(hints.isEmpty && search == nil ? "AI로 관계 찾기" : "다시 찾기", systemImage: "sparkles") }.buttonStyle(CapsuleStyle()) }
+              say((focus == nil ? "논문 \(able.count)편에서" : "이 논문과 다른 논문 \(able.count - 1)편에서") + " 고른 문장을 \(ai.engine.firm)에 보냅니다. 표시와 메모는 보내지 않습니다."); PlanLine()
+            } else if asks { Gate(kept: false) } else { Button { asks = true } label: { Label("AI로 관계 찾기", systemImage: "sparkles") }.buttonStyle(CapsuleStyle()) }
+          }
+        }
+      }.padding(.top, hints.isEmpty ? 0 : 14)
+    }.padding(.top, 24).modifier(ClaudeWatch())
+  }
+  private func say(_ t: String) -> some View { Text(t).font(.callout12).foregroundStyle(Theme.label2).fixedSize(horizontal: false, vertical: true) }
+  /// 자리가 모자라면 뒤의 논문이 빠지므로, 같은 폴더의 논문과 최근에 본 논문부터 보낸다
+  private func seek(_ key: String) {
+    let home = Set(focus.flatMap(model.paper)?.folderIds ?? []), list = papers.sorted { a, b in let x = home.isDisjoint(with: a.folderIds), y = home.isDisjoint(with: b.folderIds); return x != y ? y : (max(a.openedAt, a.createdAt), a.id) > (max(b.openedAt, b.createdAt), b.id) }
+    model.ai.seek(key, list, focus: focus, links: model.library.links)
+  }
+}
+private struct HintRow: View {
+  let hint: Hint, focus: String?, from: String, to: String, pick: () -> Void
+  var body: some View {
+    Button(action: pick) {
+      VStack(alignment: .leading, spacing: 3) {
+        HStack(spacing: 5) { Image(systemName: "sparkles").font(.system(size: 10, weight: .semibold)); Text(focus == hint.to && hint.relation.directed ? "\(hint.relation.name) (반대 방향)" : hint.relation.name) }.font(.callout.weight(.semibold)).foregroundStyle(hint.relation.color)
+        Text(focus == nil ? "\(GraphBoard.short(from)) \(hint.relation.directed ? "→" : "↔") \(GraphBoard.short(to))" : focus == hint.from ? to : from).multilineTextAlignment(.leading)
+        Text(hint.reason).foregroundStyle(Theme.label2).lineLimit(3).multilineTextAlignment(.leading)
+      }.padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+    }.buttonStyle(.plain).accessibilityHint("근거를 보고 받아들이거나 넘깁니다")
+  }
+}
+/// AI의 제안 하나: 관계, 이유, 두 논문의 근거 문장. 받아들여야 연결이 된다.
+private struct HintDetail: View {
+  @Environment(AppModel.self) private var model
+  let hint: Hint, open: (String) -> Void, back: () -> Void
+  var body: some View {
+    VStack(alignment: .leading, spacing: 0) {
+      IconButton("뒤로", "chevron.backward", action: back).padding(.bottom, 10)
+      Label("AI의 제안", systemImage: "sparkles").font(.callout12).foregroundStyle(Theme.label2).padding(.bottom, 4)
+      LinkEnds(link: hint.link, open: open)
+      LinkHeading("이유"); Text(hint.reason).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.vertical, 8)
+      LinkHeading("근거가 된 문장"); ProofList(proofs: hint.proofs)
+      HStack { Button("받아들이기") { model.accept(hint, undo: model.undo); }.buttonStyle(CapsuleStyle(prime: true)); Button("넘기기") { back(); model.pass(hint) }.buttonStyle(CapsuleStyle()).help("다시 찾아도 나오지 않게 합니다") }.padding(.top, 18)
+      Text("받아들이면 연결이 되어 다른 기기에도 나타납니다. AI가 쓴 글이라 틀릴 수 있으니 근거 문장을 먼저 확인하세요.").font(.callout12).foregroundStyle(Theme.label2).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
+      Text(hint.model).font(.callout12).foregroundStyle(Theme.label3).padding(.top, 6)
+    }
+  }
+}
+/// 관계의 이름과 이어진 두 논문
+private struct LinkEnds: View {
+  @Environment(AppModel.self) private var model
+  let link: PaperLink, open: (String) -> Void
+  var body: some View {
+    Text(link.relation.name).font(.title3).foregroundStyle(link.relation.color)
+    ForEach([link.from, link.to], id: \.self) { id in
+      if id == link.to { Image(systemName: link.relation.directed ? "arrow.down" : "arrow.up.arrow.down").foregroundStyle(Theme.label2).padding(.vertical, 3).accessibilityHidden(true) }
+      Button { open(id) } label: { Text(model.paper(id)?.title ?? "").foregroundStyle(Theme.blueText).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain).help("이 논문 열기").padding(.top, id == link.from ? 6 : 0)
+    }
+  }
+}
+private struct LinkHeading: View {
+  let title: String
+  init(_ t: String) { title = t }
+  var body: some View { VStack(alignment: .leading, spacing: 5) { Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.label2); Rectangle().fill(Theme.separator).frame(height: 0.5) }.padding(.top, 20) }
+}
+/// AI가 근거로 든 문장. 누르면 그 논문에서 보여 준다.
+private struct ProofList: View {
+  @Environment(AppModel.self) private var model
+  let proofs: [Evidence]
+  var body: some View {
+    ForEach(proofs, id: \.self) { e in
+      Button { model.reveal(e) } label: {
+        VStack(alignment: .leading, spacing: 3) { Text(GraphBoard.short(model.paper(e.paper)?.title ?? "")).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.label2); Text(e.text).font(.system(.body, design: .serif)).lineSpacing(2).multilineTextAlignment(.leading) }.padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
+      }.buttonStyle(.plain).help("PDF에서 이 문장 보기"); Rectangle().fill(Theme.separator).frame(height: 0.5)
     }
   }
 }
@@ -252,21 +355,17 @@ private struct LinkDetail: View {
   var body: some View {
     VStack(alignment: .leading, spacing: 0) {
       IconButton("뒤로", "chevron.backward", action: back).padding(.bottom, 10)
-      Text(link.relation.name).font(.title3).foregroundStyle(link.relation.color)
-      ForEach([link.from, link.to], id: \.self) { id in
-        if id == link.to { Image(systemName: link.relation.directed ? "arrow.down" : "arrow.up.arrow.down").foregroundStyle(Theme.label2).padding(.vertical, 3).accessibilityHidden(true) }
-        Button { open(id) } label: { Text(model.paper(id)?.title ?? "").foregroundStyle(Theme.blueText).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain).help("이 논문 열기").padding(.top, id == link.from ? 6 : 0)
-      }
-      heading("이유"); Text(link.reason.isEmpty ? "적어 둔 이유가 없습니다." : link.reason).foregroundStyle(link.reason.isEmpty ? AnyShapeStyle(Theme.label2) : AnyShapeStyle(.primary)).textSelection(.enabled).padding(.vertical, 8)
+      LinkEnds(link: link, open: open)
+      LinkHeading("이유"); Text(link.reason.isEmpty ? "적어 둔 이유가 없습니다." : link.reason).foregroundStyle(link.reason.isEmpty ? AnyShapeStyle(Theme.label2) : AnyShapeStyle(.primary)).textSelection(.enabled).padding(.vertical, 8)
       if !link.marks.isEmpty {
-        heading("근거가 된 문장")
+        LinkHeading("근거로 고른 표시")
         ForEach(rows) { r in Button { model.reveal(r.id) } label: { EvidenceText(row: r).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain).help("PDF에서 이 문장 보기"); Rectangle().fill(Theme.separator).frame(height: 0.5) }
         if rows.count < link.marks.count { Text("지운 표시 \(link.marks.count - rows.count)개는 보이지 않습니다.").font(.caption).foregroundStyle(Theme.label2).padding(.top, 6) }
       }
+      if !link.proofs.isEmpty { LinkHeading("AI가 찾은 근거 문장"); ProofList(proofs: link.proofs) }
       HStack { Button("고치기") { model.sheet = .link(link, paper: link.from) }.buttonStyle(CapsuleStyle()); Button("연결 끊기", role: .destructive) { back(); model.disconnect(link.id, undo: model.undo) }.buttonStyle(CapsuleStyle()) }.padding(.top, 18)
     }.task(id: link) { let all = await model.noteRows(of: [link.from, link.to]).flatMap(\.rows); rows = link.marks.compactMap { m in all.first { $0.id == m } } }
   }
-  private func heading(_ t: String) -> some View { VStack(alignment: .leading, spacing: 5) { Text(t).font(.system(size: 12, weight: .semibold)).foregroundStyle(Theme.label2); Rectangle().fill(Theme.separator).frame(height: 0.5) }.padding(.top, 20) }
 }
 /// 근거로 고른 문장. 노트처럼 칠한 색 위에 원문을 보여 준다.
 struct EvidenceText: View {

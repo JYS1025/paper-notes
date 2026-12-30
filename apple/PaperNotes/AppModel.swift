@@ -28,6 +28,8 @@ struct Toast: Identifiable { let id = UUID(); var text: String, undo: (@MainActo
   var showsGraph = false
   /// 논문이 열리면 보여 줄 표시. 그래프의 근거 문장을 눌렀을 때 쓴다.
   var wanted: [String: String] = [:]
+  /// 논문을 연 뒤 보여 줄 근거 문장
+  var wantedProof: [String: Evidence] = [:]
   @ObservationIgnored private lazy var study = Study(store: store)
 
   // 탭
@@ -111,7 +113,7 @@ struct Toast: Identifiable { let id = UUID(); var text: String, undo: (@MainActo
     d.pick = { [weak self, weak d] l in d?.read(l); guard let self else { return }; attempt { try store.patch(.paper, id, ["lang": .string(l.rawValue)]) } }
     let on = UserDefaults.standard
     // 정리한 논문은 노트부터 보여 준다
-    if p.status == .done, on.bool(forKey: "doneInNote"), wanted[id] == nil { d.mode = .note }
+    if p.status == .done, on.bool(forKey: "doneInNote"), wanted[id] == nil, wantedProof[id] == nil { d.mode = .note }
     // 다른 기기에서 더 나중에 읽었으면 그 자리로 갈지 묻는다
     if on.bool(forKey: "asksResume"), let far = p.places.filter({ $0.key != device }).values.max(by: { $0.at < $1.at }), far.at > here?.at ?? 0, far.page > 0, far.lang != here?.lang || far.page != here?.page, p.langs.contains(far.lang) { d.resume = far }
     desks[id] = d; d.start()
@@ -235,6 +237,15 @@ struct Toast: Identifiable { let id = UUID(); var text: String, undo: (@MainActo
     try store.put(l); nonisolated(unsafe) let again = undo
     undo?.registerUndo(withTarget: self) { m in MainActor.assumeIsolated { if let was { m.attempt { try m.connect(was, was: l, undo: again) } } else { m.disconnect(l.id, undo: again) } } }; undo?.setActionName(was == nil ? "연결 추가" : "연결 고치기")
   }
+  /// AI의 제안을 연결로 받아들인다. 이때부터 다른 기기에도 전해진다.
+  func accept(_ h: Hint, undo: UndoManager?) {
+    attempt { do { try connect(h.link, was: nil, undo: undo) } catch Store.LinkError.repeated {}; try ai.drop(h) }
+  }
+  func pass(_ h: Hint) { attempt { try ai.pass(h) } }
+  /// 두 논문이 모두 있고 아직 같은 관계로 잇지 않은 제안
+  func hints(among ids: Set<String>, focus: String? = nil) -> [Hint] {
+    ai.hints.filter { h in ids.contains(h.from) && ids.contains(h.to) && (focus == nil || h.touches(focus!)) && !library.links.contains { $0.relation == h.relation && $0.from == h.from && $0.to == h.to } }
+  }
   func disconnect(_ id: String, undo: UndoManager?) { mark(.link, [id], .number(now()), undo); undo?.setActionName("연결 끊기") }
   /// 이 논문들의 노트. 근거 문장을 고르고 보여 주는 데 쓴다.
   func noteRows(of papers: [String]) async -> [(paper: String, rows: [NoteRow])] {
@@ -244,6 +255,7 @@ struct Toast: Identifiable { let id = UUID(); var text: String, undo: (@MainActo
   }
   /// 표시가 있는 논문을 열어 그 자리를 보여 준다
   func reveal(_ mark: String) { guard let f = library.files.first(where: { mark.hasPrefix($0.id) }) else { return }; wanted[f.paperId] = mark; open(f.paperId) }
+  func reveal(_ e: Evidence) { guard paper(e.paper) != nil else { return }; wantedProof[e.paper] = e; open(e.paper) }
 
   func set(_ status: Status, _ ids: Set<String>) { attempt { for id in ids { try store.patch(.paper, id, ["status": .string(status.rawValue)]) } } }
   func keep(_ ids: Set<String>, _ on: Bool) { attempt { for id in ids { try store.setKept(id, on) } } }

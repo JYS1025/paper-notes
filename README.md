@@ -18,6 +18,7 @@ The interface is in Korean.
 - **Links.** Connect papers by how they relate (extends, disagrees, cites, and so on), record why, and see them as a graph.
 - **AI summary (Mac app).** Summarize a paper in Korean with your own ChatGPT plan or with Claude Code. Each line links to the sentences it is based on.
 - **Ask about a paper (Mac app).** Chat about the open paper in the side panel, or select a passage and ask about it. Answers link to the sentences they come from.
+- **Find links with AI (Mac app).** Compare papers and get suggested links with a reason and the sentences behind them. A suggestion becomes a link only when you accept it.
 - **Library.** Sort papers into folders and by reading status, and search titles and memos. The Mac app opens papers in tabs.
 - **Export.** Save a PDF with your marks in it, or a Markdown note.
 - **Works offline.** Everything is stored on the device. It syncs with the server only when you are signed in.
@@ -61,7 +62,7 @@ Sync uses your own [Supabase](https://supabase.com) project. Follow [SETUP.md](S
 - If two devices edit the same memo, the replaced version is kept for 30 days. If one device deletes a mark and another edits it, the edit is kept.
 - Papers set to stay on this device are never sent. If a paper was already sent, its contents are removed from the server.
 
-## AI summary and questions
+## AI features
 
 Choose ChatGPT or Claude in the AI tab in Settings or in the AI panels next to a paper.
 
@@ -70,11 +71,11 @@ Choose ChatGPT or Claude in the AI tab in Settings or in the AI panels next to a
 
 What is sent and what stays on your Mac:
 
-- The text of a paper is sent only when you press the summary button or ask a question. Questions also send the recent part of that conversation.
+- The text of a paper is sent only when you press the summary button, ask a question, or look for links. Looking for links sends selected sentences from each paper compared, not your highlights or memos. Questions also send the recent part of that conversation.
 - Your highlights and memos are sent only if you turn on "내 표시와 메모도 보내기" (also send my highlights and memos). It is off by default. A passage you select to ask about is sent with that question.
 - Papers set to stay on this device are never sent.
-- The ChatGPT sign-in tokens, summaries and conversations stay on your Mac. They are not synced.
-- Summaries and answers cite the sentences they came from, and the app drops any citation that does not match a real sentence. AI can still be wrong, so check the cited sentences.
+- The ChatGPT sign-in tokens, summaries, conversations and suggested links stay on your Mac. They are not synced. A link you accept is synced like any other link.
+- Summaries, answers and suggested links cite the sentences they came from, and the app drops any citation that does not match a real sentence. AI can still be wrong, so check the cited sentences.
 
 ## Sentence pair file
 
@@ -88,7 +89,7 @@ The app works out which sentences match between the original and the translation
 
 | Path | Contents |
 |---|---|
-| `apple/PaperKit` | Mac app logic: storage (SQLite), sync, reading text from PDFs, sentence splitting, notes, AI summary and questions |
+| `apple/PaperKit` | Mac app logic: storage (SQLite), sync, reading text from PDFs, sentence splitting, notes, AI features |
 | `apple/PaperNotes` | Mac app interface: window and tabs, menus and shortcuts, settings |
 | `src/lib` | Web app logic: page layout, sentence splitting, translation pairs, notes |
 | `src/pdf` | PDF engine (EmbedPDF) integration: saving annotations, text positions |

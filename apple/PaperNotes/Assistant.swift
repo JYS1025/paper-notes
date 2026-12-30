@@ -13,6 +13,8 @@ import SwiftUI
     var firm: String { self == .claude ? "Anthropic" : "OpenAI" }
     var usage: URL { URL(string: self == .claude ? "https://claude.ai/settings/usage" : "https://chatgpt.com/settings/usage")! }
   }
+  /// 관계 찾기 한 번. left는 자리가 모자라 견주지 못한 논문 수
+  struct Search { var count: Int, found: Int? = nil, left = 0, error: ChatError? = nil }
   static let claudeGuide = URL(string: "https://code.claude.com/docs/en/setup")!
   /// Claude Code가 받는 모델 이름. 늘 그 종류의 최신 모델을 쓴다.
   static let claudeModels = [("", "기본값"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
@@ -26,6 +28,9 @@ import SwiftUI
   private(set) var saved: [String: Summary] = [:]
   private(set) var answers: [String: Answer] = [:]
   private(set) var talks: [String: Talk] = [:]
+  private(set) var searches: [String: Search] = [:]
+  /// AI가 제안했고 아직 받아들이거나 넘기지 않은 관계
+  private(set) var hints: [Hint] = []
   /// 내 표시와 메모도 함께 보낼지. 켜기 전에는 보내지 않는다.
   var sendsNotes = UserDefaults.standard.bool(forKey: "aiNotes") { didSet { UserDefaults.standard.set(sendsNotes, forKey: "aiNotes") } }
   var model = UserDefaults.standard.string(forKey: "aiModel") ?? "" { didSet { UserDefaults.standard.set(model, forKey: "aiModel") } }
@@ -41,11 +46,12 @@ import SwiftUI
   @ObservationIgnored private let chat: ChatGPT
   @ObservationIgnored private let store: Store
   @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
+  @ObservationIgnored private var seeking: [String: Task<Void, Never>] = [:]
   @ObservationIgnored private var asking: [String: Task<Void, Never>] = [:]
   @ObservationIgnored private var signing: Task<Void, Never>?
 
   init(store: Store, site: ChatGPT.Site = .openai, code: ClaudeCode = ClaudeCode()) {
-    self.store = store; self.code = code; let v = ChatFile(folder: store.folder); chat = ChatGPT(vault: v, site: site); login = v.load() ?? ChatLogin()
+    self.store = store; self.code = code; let v = ChatFile(folder: store.folder); chat = ChatGPT(vault: v, site: site); login = v.load() ?? ChatLogin(); loadHints()
   }
   var hasChatGPT: Bool { login.isOn && login.hasPlan }
   /// 고른 AI를 지금 쓸 수 있는지
@@ -70,7 +76,7 @@ import SwiftUI
   }
   func cancelSignIn() { signing?.cancel() }
   func signOut() async {
-    (Array(tasks.values) + Array(asking.values)).forEach { $0.cancel() }
+    (Array(tasks.values) + Array(asking.values) + Array(seeking.values)).forEach { $0.cancel() }
     let sure = await chat.signOut(); await sync(); models = []
     error = sure ? "" : "이 Mac에서는 로그아웃했지만 OpenAI에 알리지 못했습니다. ChatGPT 설정에서 Paper Notes의 연결을 끊어 주세요."
   }
@@ -151,6 +157,36 @@ import SwiftUI
   }
   func hush(_ paper: String) { asking[paper]?.cancel() }
   func forget(_ paper: String) { talks[paper] = nil; asking[paper]?.cancel(); answers[paper] = nil; try? store.setTalk(nil, of: paper) }
+
+  // MARK: 관계 찾기
+
+  func loadHints() { hints = ((try? store.hints()) ?? []).filter { !$0.passed } }
+  func isSeeking(_ key: String) -> Bool { seeking[key] != nil }
+  /// 논문들의 고른 글을 보내 관계를 찾는다. focus를 주면 그 논문과 다른 논문 사이만 본다.
+  func seek(_ key: String, _ papers: [Paper], focus: String?, links: [PaperLink]) {
+    // 이 기기에만 보관한 논문은 여기서 한 번 더 거른다
+    let papers = papers.filter { !$0.keptHere }; guard seeking[key] == nil, papers.count > 1, focus == nil || papers.contains(where: { $0.id == focus }) else { return }
+    searches[key] = Search(count: papers.count)
+    seeking[key] = Task { [store] in
+      do {
+        let sent = try await Task.detached { () throws -> Relate.Sent in
+          var sources: [Relate.Source] = []
+          for p in papers { try Task.checkCancellation(); if let (l, d) = try store.document(of: p.id) { sources.append(.init(id: p.id, title: p.title, about: [p.authors, p.year].filter { !$0.isEmpty }.joined(separator: ", "), lang: l, doc: d)) } }
+          return Relate.input(sources, focus: focus, links: links)
+        }.value
+        try Task.checkCancellation(); guard sent.sources.count > 1, focus == nil || sent.sources[0].id == focus else { throw ChatError.other("글을 읽을 수 있는 논문이 두 편 이상 있어야 합니다.") }
+        var got = ""; let name = try await hear(Relate.instructions, [ChatMessage(.user, sent.text)]) { got = $0 }
+        guard !got.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw ChatError.badReply }
+        let new = Relate.read(got, sent, focus: focus, links: links, passed: try store.hints().filter(\.passed), model: name)
+        try store.replaceHints(among: Set(sent.sources.map(\.id)), focus: focus, with: new); loadHints(); searches[key] = Search(count: sent.sources.count, found: new.count, left: sent.left)
+      } catch { searches[key] = Task.isCancelled || error is CancellationError ? nil : Search(count: papers.count, error: error as? ChatError ?? .other(error.localizedDescription)) }
+      seeking[key] = nil; await sync()
+    }
+  }
+  func stopSeeking(_ key: String) { seeking[key]?.cancel() }
+  /// 넘긴 제안은 다시 찾아도 나오지 않는다
+  func pass(_ h: Hint) throws { var h = h; h.passed = true; try store.setHint(h); loadHints() }
+  func drop(_ h: Hint) throws { try store.dropHint(h.id); loadHints() }
 }
 
 /// ChatGPT 계정을 연결하는 단추와 기다리는 동안의 모습
@@ -337,7 +373,7 @@ struct AISettings: View {
       }
       if ai.engine == .claude { claude(ai, $bound.claudeModel) } else { chatgpt(ai, $bound.model) }
       Section {} footer: {
-        Text("요약을 만들거나 물을 때만 그 논문의 글을 \(ai.engine.firm)에 보냅니다. 표시와 메모는 위에서 켰을 때만 보내고, ‘이 기기에만 보관’한 논문은 보내지 않습니다. 요약과 대화는 이 Mac에만 있습니다.").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        Text("요약을 만들거나, 묻거나, 관계를 찾을 때만 논문의 글을 \(ai.engine.firm)에 보냅니다. 표시와 메모는 위에서 켰을 때만 보내고, ‘이 기기에만 보관’한 논문은 보내지 않습니다. 요약과 대화, 받아들이지 않은 관계는 이 Mac에만 있습니다.").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
       }
     }.formStyle(.grouped).fixedSize(horizontal: false, vertical: true).task { if ai.models.isEmpty { await ai.loadModels() } }.modifier(ClaudeWatch())
   }

@@ -20,7 +20,7 @@ struct PaperView: View {
       if let paper = model.paper(id), !model.files(of: id).isEmpty { scene(paper) } else { Blank(icon: "questionmark.folder", title: "논문을 찾을 수 없습니다", text: "삭제했거나 이 Mac에 없는 논문입니다.") }
     }
     .onChange(of: model.sync.arrived) { desk.refresh() }
-    .onChange(of: model.wanted[id], initial: true) { reveal() }.onChange(of: desk.ready) { reveal() }
+    .onChange(of: model.wanted[id], initial: true) { reveal() }.onChange(of: model.wantedProof[id], initial: true) { reveal() }.onChange(of: desk.ready) { reveal() }
     .onChange(of: mirrors) { desk.redraw() }
   }
 
@@ -56,7 +56,10 @@ struct PaperView: View {
     .alert(desk.editor.notice ?? "", isPresented: Binding(get: { desk.editor.notice != nil }, set: { if !$0 { desk.editor.notice = nil } })) { Button("확인") {} }
   }
   /// 그래프에서 고른 근거 문장을 보여 준다. 노트를 다 만든 뒤에야 자리를 안다.
-  private func reveal() { if let m = model.wanted[id], desk.ready { model.wanted[id] = nil; if let r = desk.row(m) { desk.show(r) } } }
+  private func reveal() {
+    if let e = model.wantedProof[id], desk.ready { model.wantedProof[id] = nil; desk.show(e.proof, from: e.lang) }
+    if let m = model.wanted[id], desk.ready { model.wanted[id] = nil; if let r = desk.row(m) { desk.show(r) } }
+  }
 
   @ViewBuilder private func pane(_ f: PaperFile, _ paper: Paper, _ seen: Bool) -> some View {
     // arrived를 읽어 두어야 PDF를 받자마자 다시 그린다
@@ -236,8 +239,8 @@ struct PaperGraph: View {
   @Binding var pick: GraphPick?
   let open: (String) -> Void
   var body: some View {
-    let links = model.library.links(of: paper.id), near = links.map { $0.other(than: paper.id) }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-    GraphBoard(papers: [paper] + near.compactMap(model.paper), links: links, colors: GraphBoard.colors(model.library), center: paper.id, pick: $pick, open: { if $0 != paper.id { open($0) } })
+    let hints = model.hints(among: Set(model.library.papers.map(\.id)), focus: paper.id).map(\.link), links = model.library.links(of: paper.id) + hints, near = links.map { $0.other(than: paper.id) }.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+    GraphBoard(papers: [paper] + near.compactMap(model.paper), links: links, faint: Set(hints.map(\.id)), colors: GraphBoard.colors(model.library), center: paper.id, pick: $pick, open: { if $0 != paper.id { open($0) } })
       .background(Theme.bg)
       .overlay(alignment: .bottom) {
         if links.isEmpty {
