@@ -7,7 +7,7 @@ import { setKeepLocal, useSync } from '../sync/sync';
 import { Menu, Segmented, Sheet, toast, useLive, useStored } from '../ui/kit';
 import { DRAG, FolderSheet } from './Sidebar';
 
-export const STATUS: Record<Status, string> = { todo: '읽을 예정', reading: '읽는 중', done: '정리됨' };
+export const STATUS: Record<Status, string> = { todo: '읽을 예정', reading: '읽는 중', done: '읽음' };
 
 /** 고른 파일을 넣는다. 짝 파일(pairs.json)은 함께 넣은 번역본의 논문에 쓴다. */
 export async function addFiles(files: File[], options: { folderId?: string; paperId?: string }, onTwin: (t: AddResult) => void) {
@@ -76,7 +76,7 @@ export function PaperMenu({ paper, files, folders, trigger }: { paper: Paper; fi
   );
 }
 
-/** 읽는 중이거나 읽을 논문은 읽기로, 정리한 논문은 핵심 노트로 연다. */
+/** 읽는 중이거나 읽을 논문은 읽기로, 다 읽은 논문은 핵심 노트로 연다. */
 export const openPaper = (p: Paper) => go({ view: 'paper', id: p.id, tab: p.status === 'done' ? 'note' : 'read', both: false });
 
 export function LibraryView({ filter, bar, onTwin }: { filter: string; bar: (title: string, trail: React.ReactNode) => React.ReactNode; onTwin: (t: AddResult) => void }) {
@@ -87,12 +87,12 @@ export function LibraryView({ filter, bar, onTwin }: { filter: string; bar: (tit
   const [q, setQ] = useState(''), [sort, setSort] = useStored<'recent' | 'title'>('sort', 'recent');
   const [edit, setEdit] = useState(false), pick = useRef<HTMLInputElement>(null);
   const folder = folders.find((f) => f.id === filter);
-  const title = folder?.name ?? ({ all: '전체 논문', reading: '읽는 중', todo: '읽을 예정' }[filter] ?? '전체 논문');
+  const title = folder?.name ?? ({ all: '전체 논문', reading: '읽는 중', todo: '읽을 예정', done: '읽음' }[filter] ?? '전체 논문');
 
   const shown = useMemo(() => {
     const ids = folder ? [folder.id, ...folders.filter((f) => f.parentId === folder.id).map((f) => f.id)] : null;
     const want = q.trim().toLowerCase();
-    return (papers ?? []).filter((p) => (ids ? p.folderIds.some((x) => ids.includes(x)) : filter === 'reading' || filter === 'todo' ? p.status === filter : true))
+    return (papers ?? []).filter((p) => (ids ? p.folderIds.some((x) => ids.includes(x)) : filter === 'reading' || filter === 'todo' || filter === 'done' ? p.status === filter : true))
       .filter((p) => !want || [p.title, p.authors, p.year, ...marks.filter((m) => m.paperId === p.id).flatMap((m) => [m.memo, m.quote])].join(' ').toLowerCase().includes(want))
       .sort((a, b) => (sort === 'title' ? a.title.localeCompare(b.title, 'ko') : (b.openedAt ?? b.createdAt) - (a.openedAt ?? a.createdAt)));
   }, [papers, folder, folders, filter, q, marks, sort]);

@@ -3,7 +3,7 @@ import Foundation
 public enum Lang: String, Sendable, CaseIterable { case en, ko }
 public enum Status: String, Sendable, CaseIterable, Comparable {
   case todo, reading, done
-  public var name: String { switch self { case .todo: "읽을 예정"; case .reading: "읽는 중"; case .done: "정리됨" } }
+  public var name: String { switch self { case .todo: "읽을 예정"; case .reading: "읽는 중"; case .done: "읽음" } }
   public static func < (a: Status, b: Status) -> Bool { allCases.firstIndex(of: a)! < allCases.firstIndex(of: b)! }
 }
 /// 어느 기기에서 어디까지 읽었는지

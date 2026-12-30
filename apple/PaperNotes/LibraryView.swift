@@ -155,7 +155,7 @@ struct LibraryView: View {
           Button("PDF 추가") { model.sheet = .add(folder: folder) }.buttonStyle(CapsuleStyle())
           if model.sync.phase == .out { SettingsLink { Text("로그인") }.buttonStyle(CapsuleStyle()) }
         }
-      } else { Blank(icon: "folder", title: "이곳에는 논문이 없습니다", text: folder == nil ? "" : "전체 논문에서 논문을 이 폴더로 끌어다 놓으세요.") }
+      } else { Blank(icon: "folder", title: "이곳에는 논문이 없습니다", text: folder != nil ? "전체 논문에서 논문을 이 폴더로 끌어다 놓으세요." : filter == .status(.done) ? "다 읽은 논문을 이곳으로 끌어다 놓거나, 논문 메뉴에서 ‘읽음으로 표시’를 누르세요." : "") }
     }
   }
 }
@@ -242,7 +242,7 @@ struct Sidebar: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 1) {
           heading("라이브러리")
-          row("전체 논문", "books.vertical", .all, model.library.papers.count); row("읽는 중", "book", .status(.reading), count(.reading)); row("읽을 예정", "clock", .status(.todo), count(.todo)); row("전체 그래프", "point.3.connected.trianglepath.dotted", .graph, nil)
+          row("전체 논문", "books.vertical", .all, model.library.papers.count); state(.reading, "book"); state(.todo, "clock"); state(.done, "checkmark.circle"); row("전체 그래프", "point.3.connected.trianglepath.dotted", .graph, nil)
           HStack { heading("폴더"); Spacer(); IconButton("새 폴더", "folder.badge.plus", keys: "⇧⌘N", size: 26) { model.sheet = .folder(nil) }.padding(.top, 8) }
           if model.library.folders.isEmpty { Text("폴더를 만들면 논문을 주제별로 모을 수 있습니다.").font(.callout12).foregroundStyle(Theme.label2).padding(.horizontal, 10).padding(.top, 2) }
           ForEach(tree, id: \.folder.id) { f, count, kids in
@@ -260,6 +260,11 @@ struct Sidebar: View {
   private func heading(_ t: String) -> some View { Text(t).font(.system(size: 11, weight: .semibold)).foregroundStyle(Theme.label2).padding(.horizontal, 10).padding(.top, 14).padding(.bottom, 4).accessibilityAddTraits(.isHeader) }
   private func count(_ s: Status) -> Int { model.library.papers.count { $0.status == s } }
   private func row(_ t: String, _ icon: String, _ f: Filter, _ n: Int?) -> some View { SideRow(title: t, icon: icon, on: filter == f) { filter = f } trail: { if let n { Text("\(n)") } } }
+  /// 읽기 상태. 논문을 끌어다 놓으면 그 상태로 바뀐다.
+  private func state(_ s: Status, _ icon: String) -> some View {
+    SideRow(title: s.name, icon: icon, on: filter == .status(s), target: over == s.rawValue) { filter = .status(s) } trail: { Text("\(count(s))") }
+      .dropDestination(for: PaperRef.self) { refs, _ in model.set(s, Set(refs.flatMap(\.ids))); return true } isTargeted: { over = $0 ? s.rawValue : over == s.rawValue ? nil : over }
+  }
   private func folder(_ f: Folder, _ count: Int) -> some View {
     SideRow(title: f.name, icon: "folder", on: filter == .folder(f.id), target: over == f.id) { filter = .folder(f.id) } trail: { Text("\(count)") }
       .dropDestination(for: PaperRef.self) { refs, _ in model.attempt { try model.store.setFolder(f.id, on: true, papers: refs.flatMap(\.ids)) }; return true } isTargeted: { over = $0 ? f.id : over == f.id ? nil : over }
@@ -284,6 +289,7 @@ struct PaperActions: View {
       Button("열기") { ids.dropFirst().forEach { model.open($0, behind: true) }; if let f = ids.first { model.open(f) } }
       if one != nil, model.tab == nil { Button("뒤에 열어 두기") { ids.forEach { model.open($0, behind: true) } } }
     }
+    if !papers.isEmpty, !papers.allSatisfy({ $0.status == .done }) { Button("읽음으로 표시") { model.set(.done, ids) } }
     Menu("상태") { ForEach(Status.allCases, id: \.self) { s in Toggle(s.name, isOn: Binding(get: { !papers.isEmpty && papers.allSatisfy { $0.status == s } }, set: { if $0 { model.set(s, ids) } })) } }
     Menu("폴더") {
       ForEach(model.library.folders.sorted { $0.order < $1.order }) { f in

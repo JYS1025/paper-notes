@@ -1,4 +1,4 @@
-import { BookOpen, ChevronRight, Clock, Folder as FolderIcon, FolderPlus, Library, PanelLeft, Waypoints } from 'lucide-react';
+import { BookOpen, ChevronRight, CircleCheck, Clock, Folder as FolderIcon, FolderPlus, Library, PanelLeft, Waypoints } from 'lucide-react';
 import { useState } from 'react';
 import { alive, db, patch, uid, type Folder } from '../db';
 import { go, useRoute } from '../route';
@@ -75,6 +75,7 @@ export function Sidebar({ onToggle, onNavigate, foot }: { onToggle: () => void; 
         {item('all', '전체 논문', <Library />, papers.length)}
         {item('reading', '읽는 중', <BookOpen />, papers.filter((p) => p.status === 'reading').length)}
         {item('todo', '읽을 예정', <Clock />, papers.filter((p) => p.status === 'todo').length)}
+        {item('done', '읽음', <CircleCheck />, papers.filter((p) => p.status === 'done').length)}
         <button type="button" className="sr1" aria-current={route.view === 'graph'} onClick={() => { go({ view: 'graph' }); onNavigate(); }}><Waypoints /><span className="nm">전체 그래프</span></button>
         <h2>폴더<IconButton label="새 폴더" onClick={() => setSheet(true)}><FolderPlus /></IconButton></h2>
         {folders.filter((f) => !f.parentId || !folders.some((x) => x.id === f.parentId)).map((f) => row(f))}

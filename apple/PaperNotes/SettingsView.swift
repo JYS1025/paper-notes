@@ -37,7 +37,7 @@ private struct GeneralSettings: View {
   var body: some View {
     Form {
       Section("논문을 열 때") {
-        Toggle("정리한 논문은 핵심 노트부터 보여 주기", isOn: $doneInNote)
+        Toggle("다 읽은 논문은 핵심 노트부터 보여 주기", isOn: $doneInNote)
         Toggle("다른 기기에서 더 읽었으면 이어 읽을지 묻기", isOn: $asksResume)
       }
       Section("원문과 번역") {
