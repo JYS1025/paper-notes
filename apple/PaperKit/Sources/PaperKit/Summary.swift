@@ -25,7 +25,7 @@ public struct Summary: Codable, Sendable, Equatable {
   public init(parts: [Part], lang: Lang, model: String, at: Double, cut: Bool, noted: Bool? = nil) { (self.parts, self.lang, self.model, self.at, self.cut, self.noted) = (parts, lang, model, at, cut, noted) }
   public var isEmpty: Bool { parts.allSatisfy(\.lines.isEmpty) }
   public var hasMine: Bool { parts.contains { $0.lines.contains(where: \.mine) } }
-  public var markdown: String { parts.map(Self.markdown).joined(separator: "\n\n") }
+  public var markdown: String { Rich.dollars(parts.map(Self.markdown).joined(separator: "\n\n")) }
   private static func markdown(_ p: Part) -> String {
     var out = ["## \(p.title)", ""], about: String?
     for l in p.lines {
@@ -88,6 +88,7 @@ public enum Digest {
     - 줄의 끝에는 그 내용이 적힌 문장의 번호를 대괄호로 적는다. 예: - 내용이다. [12, 15]
     - 번호는 1개에서 3개까지, 실제로 그 내용을 담은 문장의 것만 쓴다. 근거가 없는 내용은 쓰지 않는다.
     - 수치, 데이터셋과 모델의 이름은 논문에 적힌 그대로 옮긴다. 전문 용어는 처음에 한 번 영어를 함께 적는다.
+    - 수식과 기호는 \\( \\) 안에 LaTeX로 쓴다. 굵은 글씨는 꼭 필요한 낱말에만 쓰고, 표와 다른 마크다운은 쓰지 않는다.
     - 논문에 한계가 적혀 있지 않으면 "논문에 한계가 적혀 있지 않다."라고 쓰고 번호는 비운다.
     - 구현에 쓸 것에는 다른 연구자가 자기 실험에 바로 옮겨 쓸 수 있는 세부와 요령을 적는다. 학습률과 그 일정, 배치 크기, 학습 길이, 초기화, 규제, 데이터 준비, 계산과 메모리 절약, 안정성, 평가 방법, 해 보니 듣지 않은 것 들이다. 본문뿐 아니라 실험 설정과 부록도 살핀다.
     - 구현에 쓸 것의 한 줄은 "기법 이름: 무엇을 어떻게 하는지와 값. 어떤 조건에서 왜 좋은지." 모양으로 쓴다. 값과 조건이 적혀 있으면 꼭 옮긴다. 논문이 직접 했거나 권한 것만 쓰고, 널리 알려진 상식으로 채우지 않는다. 쓸 만한 것이 없으면 없다고 쓴다.

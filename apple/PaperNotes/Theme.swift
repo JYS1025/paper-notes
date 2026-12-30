@@ -127,6 +127,18 @@ struct SideRow<Trail: View>: View {
     }.buttonStyle(.plain).onHover { hover = $0 }.help(title).accessibilityAddTraits(on ? .isSelected : [])
   }
 }
+/// 마우스가 잠깐 머물렀을 때만 켠다. 스크롤로 스쳐 가는 줄마다 화면을 고치면 스크롤이 끊긴다.
+private struct Resting: ViewModifier {
+  @Binding var on: Bool
+  @State private var wait: Task<Void, Never>?
+  func body(content: Content) -> some View {
+    content.onHover { over in
+      wait?.cancel(); if over { wait = Task { try? await Task.sleep(for: .milliseconds(80)); if !Task.isCancelled { on = true } } } else { wait = nil; if on { on = false } }
+    }
+  }
+}
+extension View { func onRest(_ on: Binding<Bool>) -> some View { modifier(Resting(on: on)) } }
+
 /// 주어진 자리를 그대로 채우고, 안의 크기는 재지 않는다.
 /// 이것이 없으면 작은 것 하나가 바뀔 때마다 SwiftUI가 창의 최소 크기를 구하려고 모든 화면을 다시 재서 스크롤이 끊긴다.
 struct Fill: Layout {

@@ -131,23 +131,25 @@ private struct TurnView: View, Equatable {
 /// 답 한 번. 문단마다 근거가 된 쪽을 단다.
 private struct Reply: View {
   let text: String, proofs: [Summary.Proof], pages: [Int?], done: Bool, go: ([Summary.Proof]) -> Void
-  @State private var over = false
   var body: some View {
     let blocks = Inquiry.blocks(text, done: done), known = Dictionary(proofs.enumerated().map { ($1.n, (proof: $1, page: $0 < pages.count ? pages[$0] : nil)) }, uniquingKeysWith: { a, _ in a })
     VStack(alignment: .leading, spacing: 9) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
-        let found = b.ids.compactMap { known[$0] }, from = Sources(found.map(\.proof), found.map(\.page))
-        Group {
-          switch b.kind {
-          case .title: Text(from.after(Self.styled(b.text), size: 13, lit: over)).font(.system(size: 13, weight: .bold)).padding(.top, 4)
-          case .code: Text(b.text).font(.system(size: 12, design: .monospaced)).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.fill, in: .rect(cornerRadius: 8))
-          case .item: HStack(alignment: .firstTextBaseline, spacing: 7) { if b.text.first?.isNumber != true { Text("•").foregroundStyle(Theme.label2) }; Text(from.after(Self.styled(b.text), size: 13, lit: over)).lineSpacing(3) }
-          case .text: Text(from.after(Self.styled(b.text), size: 13, lit: over)).lineSpacing(3)
-          }
-        }.fixedSize(horizontal: false, vertical: true).opens(from, go)
+        let found = b.ids.compactMap { known[$0] }
+        if b.kind == .code { Text(b.text).font(.system(size: 12, design: .monospaced)).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.fill, in: .rect(cornerRadius: 8)).fixedSize(horizontal: false, vertical: true) }
+        else { Paragraph(block: b, from: Sources(found.map(\.proof), found.map(\.page)), open: !done, go: go).equatable() }
       }
-    }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).onHover { over = $0 }
+    }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
   }
-  /// 굵은 글씨와 코드 같은 줄 안의 꾸밈만 읽는다. 링크는 누를 수 없게 글로만 둔다.
-  private static func styled(_ s: String) -> AttributedString { var a = (try? AttributedString(markdown: s, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(s); a.link = nil; return a }
+}
+/// 답의 문단 하나. 마우스를 올리면 이 문단만 다시 그린다.
+private struct Paragraph: View, Equatable {
+  let block: Inquiry.Block, from: Sources, open: Bool, go: ([Summary.Proof]) -> Void
+  @State private var over = false
+  nonisolated static func == (a: Self, b: Self) -> Bool { a.block == b.block && a.from == b.from && a.open == b.open }
+  var body: some View {
+    let title = block.kind == .title, words = Text(rich: block.text, size: 13, weight: title ? .bold : .regular, open: open) + from.text(size: 13, lit: over)
+    HStack(alignment: .firstTextBaseline, spacing: 7) { if block.kind == .item, block.text.first?.isNumber != true { Text("•").foregroundStyle(Theme.label2) }; words.lineSpacing(3) }
+      .padding(.top, title ? 4 : 0).fixedSize(horizontal: false, vertical: true).opens(from, go).onRest($over)
+  }
 }

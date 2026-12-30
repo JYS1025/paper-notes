@@ -95,7 +95,7 @@ private struct Draft: View {
   var body: some View {
     ForEach(parts) { p in
       Text(p.title).font(.system(size: wide ? 17 : 13, weight: .bold)).padding(.top, wide ? 26 : 18).padding(.bottom, 5)
-      ForEach(p.lines) { l in HStack(alignment: .firstTextBaseline, spacing: 8) { if let k = l.kind { Text(k.name).fontWeight(.semibold).foregroundStyle(k.color) } else { Text("•").foregroundStyle(Theme.label3) }; Text(l.text).font(.system(size: wide ? 15 : 13)).lineSpacing(wide ? 5 : 3).fixedSize(horizontal: false, vertical: true) }.font(.system(size: wide ? 15 : 13)).padding(.vertical, wide ? 4 : 3) }
+      ForEach(p.lines) { l in HStack(alignment: .firstTextBaseline, spacing: 8) { if let k = l.kind { Text(k.name).fontWeight(.semibold).foregroundStyle(k.color) } else { Text("•").foregroundStyle(Theme.label3) }; Text(rich: l.text, size: wide ? 15 : 13, names: l.kind == nil, open: true).font(.system(size: wide ? 15 : 13)).lineSpacing(wide ? 5 : 3).fixedSize(horizontal: false, vertical: true) }.font(.system(size: wide ? 15 : 13)).padding(.vertical, wide ? 4 : 3) }
     }
   }
 }
@@ -171,7 +171,7 @@ private struct SummaryBody: View {
 private struct Hovered<Content: View>: View {
   @ViewBuilder let content: (Bool) -> Content
   @State private var over = false
-  var body: some View { VStack(alignment: .leading, spacing: 0) { content(over) }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect).onHover { over = $0 } }
+  var body: some View { VStack(alignment: .leading, spacing: 0) { content(over) }.frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect).onRest($over) }
 }
 private struct PartTitle: View {
   enum Act { case open, save(String), cancel, add, remove }
@@ -182,10 +182,10 @@ private struct PartTitle: View {
       if open { LineField(text: title, prompt: "묶음 이름", wide: wide) { t, _ in act(.save(t)) } cancel: { act(.cancel) } } else {
         HStack(spacing: 4) {
           Text(title).font(.system(size: wide ? 17 : 13, weight: .bold)).accessibilityAddTraits(.isHeader); Spacer(minLength: 4)
-          HStack(spacing: 0) { IconButton("줄 추가", "plus", size: 22) { act(.add) }; Menu { menu } label: { MenuFace(name: "묶음 메뉴", icon: "ellipsis") }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().scaleEffect(0.8) }.opacity(hover ? 1 : 0)
-        }.frame(minHeight: 24).contentShape(.rect).onTapGesture(count: 2) { act(.open) }.contextMenu { menu }
+          if hover { IconButton("줄 추가", "plus", size: 22) { act(.add) }; Menu { menu } label: { MenuFace(name: "묶음 메뉴", icon: "ellipsis") }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().scaleEffect(0.8) }
+        }.frame(height: 28).contentShape(.rect).onTapGesture(count: 2) { act(.open) }.contextMenu { menu }
       }
-    }.padding(.top, first ? (wide ? 14 : 0) : wide ? 14 : 16).padding(.bottom, 3).onHover { hover = $0 }
+    }.padding(.top, first ? (wide ? 14 : 0) : wide ? 14 : 16).padding(.bottom, 3).onRest($hover)
   }
   @ViewBuilder private var menu: some View { Button("줄 추가") { act(.add) }; Button("이름 바꾸기") { act(.open) }; Divider(); Button("묶음 지우기", role: .destructive) { act(.remove) } }
 }
@@ -195,13 +195,8 @@ private struct DocLine: View {
   let line: Summary.Line, /** 이 줄부터 시작하는 의문 */ asks: String?, pages: [Int?], wide: Bool, open: Bool, act: (Act) -> Void
   @State private var hover = false
   private var size: CGFloat { wide ? 15 : 13 }
-  /// 글. 답과 연구 질문은 이름을 앞에 달고, "초기화: …"처럼 이름으로 시작하는 줄은 이름을 굵게 한다.
-  private var words: AttributedString {
-    var out = AttributedString(), body = AttributedString(line.text)
-    if let k = line.kind { out = AttributedString(k.name + "\u{2002}"); out.font = .system(size: size, weight: .semibold); out.foregroundColor = k.color }
-    else if let c = line.text.firstIndex(of: ":"), line.text.distance(from: line.text.startIndex, to: c) <= 30, !line.text[..<c].contains(where: { ".?!".contains($0) }), let r = body.range(of: String(line.text[...c])) { body[r].font = .system(size: size, weight: .semibold) }
-    return out + body
-  }
+  /// 글. 답과 연구 질문은 이름을 앞에 달고, 이름으로 시작하는 줄은 이름을 굵게 한다.
+  private var words: Text { (line.kind.map { Text(verbatim: $0.name + "\u{2002}").font(.system(size: size, weight: .semibold)).foregroundStyle($0.color) } ?? Text(verbatim: "")) + Text(rich: line.text, size: size, names: line.kind == nil) }
   /// 내가 쓰거나 고친 줄과 근거가 없는 줄의 표시
   private var tail: AttributedString {
     let t = line.mine ? (line.proofs.isEmpty ? "내가 씀" : "내가 고침") : line.proofs.isEmpty && line.kind != .research && line.kind != .test ? "근거 없음" : ""; if t.isEmpty { return AttributedString() }
@@ -211,19 +206,20 @@ private struct DocLine: View {
     let from = Sources(line.proofs, pages)
     VStack(alignment: .leading, spacing: 2) {
       if let asks {
-        Button { act(.question) } label: { HStack(alignment: .top, spacing: 8) { Capsule().fill(Color(hex: Pen.question.color)).frame(width: 3); Text(asks).fontWeight(.semibold).lineLimit(4).multilineTextAlignment(.leading) }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
+        Button { act(.question) } label: { HStack(alignment: .top, spacing: 8) { Capsule().fill(Color(hex: Pen.question.color)).frame(width: 3); Text(rich: asks, size: size, weight: .semibold).lineLimit(4).multilineTextAlignment(.leading) }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }
           .buttonStyle(.plain).font(.system(size: size)).help("PDF에서 이 의문 보기").padding(.top, 10).padding(.bottom, 3)
       }
       if open { LineField(text: line.text, prompt: "비우면 줄을 지웁니다", wide: wide) { t, next in act(.save(t, next: next)) } cancel: { act(.cancel) } } else {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
           if line.kind == nil { Text("•").foregroundStyle(Theme.label3) }
-          Text(from.after(words, size: size, lit: hover) + tail).lineSpacing(wide ? 5 : 3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+          (words + from.text(size: size, lit: hover) + Text(tail)).lineSpacing(wide ? 5 : 3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
         }
         .font(.system(size: size)).opens(from) { act(.go($0)) }
         .padding(.vertical, wide ? 4 : 3).padding(.leading, 8).padding(.trailing, wide ? 26 : 8).contentShape(.rect).onTapGesture { act(.open) }.accessibilityAction(named: "고치기") { act(.open) }
         .background(hover ? Theme.fill.opacity(0.7) : .clear, in: .rect(cornerRadius: 8))
-        .overlay(alignment: .topTrailing) { Menu { menu } label: { MenuFace(name: "줄 메뉴", icon: "ellipsis") }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().scaleEffect(0.8).opacity(hover ? 1 : 0) }
-        .padding(.horizontal, -8).onHover { hover = $0 }.contextMenu { menu }
+        // 메뉴는 마우스가 올라온 줄에만 만든다. 줄마다 만들어 두면 스크롤이 느려진다.
+        .overlay(alignment: .topTrailing) { if hover { Menu { menu } label: { MenuFace(name: "줄 메뉴", icon: "ellipsis") }.menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().scaleEffect(0.8) } }
+        .padding(.horizontal, -8).onRest($hover).contextMenu { menu }
       }
     }
   }

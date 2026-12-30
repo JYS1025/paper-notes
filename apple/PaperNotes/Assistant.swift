@@ -296,19 +296,20 @@ struct Trouble: View {
   }
 }
 /// 문장 끝에 작고 흐리게 붙는 출처. 글의 흐름을 끊지 않게 같은 줄에 두고, 같은 쪽의 근거는 하나로 묶는다.
-struct Sources {
-  private(set) var groups: [(label: String, proofs: [Summary.Proof])] = []
+struct Sources: Equatable {
+  struct Group: Equatable { var label: String, proofs: [Summary.Proof] }
+  private(set) var groups: [Group] = []
   init(_ proofs: [Summary.Proof], _ pages: [Int?]) {
-    for (k, p) in proofs.enumerated() { let page = k < pages.count ? pages[k] : nil, label = page.map { "\($0)쪽" } ?? "근거"; if let g = groups.firstIndex(where: { $0.label == label }) { groups[g].proofs.append(p) } else { groups.append((label, [p])) } }
+    for (k, p) in proofs.enumerated() { let page = k < pages.count ? pages[k] : nil, label = page.map { "\($0)쪽" } ?? "근거"; if let g = groups.firstIndex(where: { $0.label == label }) { groups[g].proofs.append(p) } else { groups.append(Group(label: label, proofs: [p])) } }
   }
   /// lit이면 누를 수 있다는 것이 보이게 파랗게 한다
-  func after(_ text: AttributedString, size: CGFloat, lit: Bool) -> AttributedString {
-    var out = text
+  func text(size: CGFloat, lit: Bool) -> Text {
+    var out = AttributedString()
     for (k, g) in groups.enumerated() {
       // 앞 낱말과 떨어져 혼자 다음 줄로 넘어가지 않게 줄이 나뉘지 않는 빈칸을 쓴다
       var gap = AttributedString("\u{00A0}"), a = AttributedString(g.label); gap.font = .system(size: size * 0.72); a.font = .system(size: size * 0.72, weight: .medium); a.foregroundColor = lit ? Theme.blueText : Theme.label3; a.link = URL(string: "proof:\(k)"); out += gap; out += a
     }
-    return out
+    return Text(out)
   }
   func open(_ url: URL) -> [Summary.Proof]? { url.scheme == "proof" ? Int(url.absoluteString.dropFirst(6)).flatMap { groups.indices.contains($0) ? groups[$0].proofs : nil } : nil }
 }

@@ -236,7 +236,7 @@ struct GraphPanel: View {
             VStack(alignment: .leading, spacing: 3) {
               Text(l.from == p.id ? l.relation.name : "\(l.relation.name) (반대 방향)").font(.callout.weight(.semibold)).foregroundStyle(l.relation.color)
               Text(model.paper(l.other(than: p.id))?.title ?? "").multilineTextAlignment(.leading)
-              if !l.reason.isEmpty { Text(l.reason).foregroundStyle(Theme.label2).lineLimit(3).multilineTextAlignment(.leading) }
+              if !l.reason.isEmpty { Text(rich: l.reason, size: 13).foregroundStyle(Theme.label2).lineLimit(3).multilineTextAlignment(.leading) }
             }.padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
           }.buttonStyle(.plain).contextMenu { LinkMenu(link: l) }
           Rectangle().fill(Theme.separator).frame(height: 0.5)
@@ -288,7 +288,7 @@ private struct HintRow: View {
       VStack(alignment: .leading, spacing: 3) {
         HStack(spacing: 5) { Image(systemName: "sparkles").font(.system(size: 10, weight: .semibold)); Text(focus == hint.to && hint.relation.directed ? "\(hint.relation.name) (반대 방향)" : hint.relation.name) }.font(.callout.weight(.semibold)).foregroundStyle(hint.relation.color)
         Text(focus == nil ? "\(GraphBoard.short(from)) \(hint.relation.directed ? "→" : "↔") \(GraphBoard.short(to))" : focus == hint.from ? to : from).multilineTextAlignment(.leading)
-        Text(hint.reason).foregroundStyle(Theme.label2).lineLimit(3).multilineTextAlignment(.leading)
+        Text(rich: hint.reason, size: 13).foregroundStyle(Theme.label2).lineLimit(3).multilineTextAlignment(.leading)
       }.padding(.vertical, 9).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect)
     }.buttonStyle(.plain).accessibilityHint("근거를 보고 받아들이거나 넘깁니다")
   }
@@ -302,7 +302,7 @@ private struct HintDetail: View {
       IconButton("뒤로", "chevron.backward", action: back).padding(.bottom, 10)
       Label("AI의 제안", systemImage: "sparkles").font(.callout12).foregroundStyle(Theme.label2).padding(.bottom, 4)
       LinkEnds(link: hint.link, open: open)
-      LinkHeading("이유"); Text(hint.reason).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.vertical, 8)
+      LinkHeading("이유"); Text(rich: hint.reason, size: 13).textSelection(.enabled).fixedSize(horizontal: false, vertical: true).padding(.vertical, 8)
       LinkHeading("근거가 된 문장"); ProofList(proofs: hint.proofs)
       HStack { Button("받아들이기") { model.accept(hint, undo: model.undo); }.buttonStyle(CapsuleStyle(prime: true)); Button("넘기기") { back(); model.pass(hint) }.buttonStyle(CapsuleStyle()).help("다시 찾아도 나오지 않게 합니다") }.padding(.top, 18)
       Text("받아들이면 연결이 되어 다른 기기에도 나타납니다. AI가 쓴 글이라 틀릴 수 있으니 근거 문장을 먼저 확인하세요.").font(.callout12).foregroundStyle(Theme.label2).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
@@ -356,7 +356,7 @@ private struct LinkDetail: View {
     VStack(alignment: .leading, spacing: 0) {
       IconButton("뒤로", "chevron.backward", action: back).padding(.bottom, 10)
       LinkEnds(link: link, open: open)
-      LinkHeading("이유"); Text(link.reason.isEmpty ? "적어 둔 이유가 없습니다." : link.reason).foregroundStyle(link.reason.isEmpty ? AnyShapeStyle(Theme.label2) : AnyShapeStyle(.primary)).textSelection(.enabled).padding(.vertical, 8)
+      LinkHeading("이유"); Text(rich: link.reason.isEmpty ? "적어 둔 이유가 없습니다." : link.reason, size: 13).foregroundStyle(link.reason.isEmpty ? AnyShapeStyle(Theme.label2) : AnyShapeStyle(.primary)).textSelection(.enabled).padding(.vertical, 8)
       if !link.marks.isEmpty {
         LinkHeading("근거로 고른 표시")
         ForEach(rows) { r in Button { model.reveal(r.id) } label: { EvidenceText(row: r).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading).contentShape(.rect) }.buttonStyle(.plain).help("PDF에서 이 문장 보기"); Rectangle().fill(Theme.separator).frame(height: 0.5) }
