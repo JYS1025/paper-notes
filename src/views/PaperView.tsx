@@ -7,7 +7,7 @@ import { counterpart } from '../lib/align';
 import { toMarkdown } from '../lib/note';
 import { engine } from '../pdf/engine';
 import { jump, jumpToMark } from '../pdf/jump';
-import { go, type Route, type Tab } from '../route';
+import { go, place, type Route, type Tab } from '../route';
 import { device } from '../sync/device';
 import { useSync, want } from '../sync/sync';
 import { IconButton, Menu, mod, Segmented, toast, useLive, useStored } from '../ui/kit';
@@ -49,7 +49,8 @@ function Inside({ route, bar, slot, onNavigate, paper, files }: { route: PaperRo
   const [current, setCurrent] = useState(''), [focusMemo, setFocusMemo] = useState('');
   const note = useNote(paper.id), box = useRef<HTMLDivElement>(null), [rows, setRows] = useState(false);
   const [find, setFind] = useState({ open: false, text: '', focus: 0 });
-  const nav = (tab: Tab, both = false) => go({ view: 'paper', id: paper.id, tab, both });
+  // 한 논문 안에서 보기를 바꾼 것은 방문 기록에 쌓지 않는다. 브라우저의 뒤로도 논문을 연 곳으로 바로 간다.
+  const nav = (tab: Tab, both = false) => go({ view: 'paper', id: paper.id, tab, both }, true), out = place();
 
   const toRead = () => { if (route.tab !== 'read') nav('read'); };
   const openFind = useRef(() => {});
@@ -158,7 +159,7 @@ function Inside({ route, bar, slot, onNavigate, paper, files }: { route: PaperRo
         <PaperMenu paper={paper} files={files} folders={folders} trigger={(o, on) => <IconButton label="논문 메뉴" aria-expanded={on} onClick={o}><Ellipsis /></IconButton>} />
       </span>,
         <Segmented label="보기" value={route.tab} options={[{ id: 'read', name: '읽기' }, { id: 'note', name: '핵심 노트' }, { id: 'links', name: '연결' }]} onChange={(t) => nav(t)} />,
-        <span className="cap glass"><IconButton label="뒤로" onClick={() => (history.length > 1 ? history.back() : go({ view: 'library', filter: 'all' }))}><ChevronLeft /></IconButton></span>)}
+        <span className="cap glass"><IconButton label={out.view === 'graph' ? '전체 그래프로' : '라이브러리로'} onClick={() => go(out)}><ChevronLeft /></IconButton></span>)}
       <div ref={box} className={`split${both ? ` two${rows ? ' rows' : ''}` : ''}`} style={{ '--sp': sp } as React.CSSProperties} hidden={route.tab === 'links'}>
         <div className="pane" hidden={!reading}>
           {other && <div className="lang cap glass"><Segmented<Lang> label="읽을 PDF" value={file.lang} options={[{ id: 'en', name: '원문' }, { id: 'ko', name: '번역' }]} onChange={(l) => void switchLang(l)} /></div>}

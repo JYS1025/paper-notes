@@ -24,5 +24,12 @@ export function url(r: Route): string {
 export const go = (r: Route, replace = false) => { if (replace) location.replace(url(r)); else location.hash = url(r); };
 const on = (f: () => void) => { addEventListener('hashchange', f); return () => removeEventListener('hashchange', f); };
 let last = { hash: '\0', route: parse('') };
-const read = () => (last.hash === location.hash ? last.route : (last = { hash: location.hash, route: parse(location.hash) }).route);
+const read = () => {
+  if (last.hash === location.hash) return last.route;
+  last = { hash: location.hash, route: parse(location.hash) };
+  if (last.route.view !== 'paper') sessionStorage.setItem('place', url(last.route));
+  return last.route;
+};
+/** 논문에서 나갈 곳. 마지막으로 보던 폴더나 그래프이고, 논문을 몇 편 거쳐 왔어도 한 번에 간다. */
+export const place = (): Route => parse(sessionStorage.getItem('place') ?? '');
 export const useRoute = () => useSyncExternalStore(on, read);
