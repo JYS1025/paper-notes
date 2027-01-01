@@ -16,8 +16,9 @@ The interface is in Korean.
 - **Notes.** View your highlights in paper order or grouped by type. Click a sentence in the note to jump to it in the PDF.
 - **Original and translation.** Add an English PDF and its Korean translation in any order: the app recognizes the pair and bundles them, with an undo. Then read them side by side. A highlight in one also appears faintly on the matching sentence in the other.
 - **Links.** Connect papers by how they relate (extends, disagrees, cites, and so on), record why, and see them as a graph.
-- **AI summary (Mac app).** Turn a paper into a Korean summary document with your own ChatGPT plan or with Claude Code, including the implementation details worth reusing. Each line links to the sentences it is based on, and you can edit, add, move or delete lines. LaTeX formulas are rendered. If you let it read your memos, it answers your marked questions or develops them into research questions.
-- **Ask about a paper (Mac app).** Chat about the open paper in the side panel, or select a passage and ask about it. Answers link to the sentences they come from.
+- **AI summary.** Turn a paper into a Korean summary document with your own ChatGPT plan or with Claude Code, including the implementation details worth reusing. Each line links to the sentences it is based on, and you can edit, add, move or delete lines. LaTeX formulas are rendered. If you let it read your memos, it answers your marked questions or develops them into research questions.
+- **Ask about a paper.** Chat about the open paper in the side panel, or select a passage and ask about it. Answers link to the sentences they come from.
+- **AI on iPad, through your Mac.** Request a summary or ask a question in the web app, and your Mac app makes the answer with the account you connected there. Answers wait until the Mac is awake and the app is running.
 - **Find links with AI (Mac app).** Compare papers and get suggested links with a reason and the sentences behind them. A suggestion becomes a link only when you accept it.
 - **Library.** Sort papers into folders and by reading status, and search titles and memos. The Mac app opens papers in tabs.
 - **Export.** Save a PDF with your marks in it, or a Markdown note.
@@ -74,9 +75,18 @@ What is sent and what stays on your Mac:
 - The text of a paper is sent only when you press the summary button, ask a question, or look for links. Looking for links sends selected sentences from each paper compared, not your highlights or memos. Questions also send the recent part of that conversation.
 - Your highlights and memos are sent only if you choose "내 메모를 반영해 만들기" (make the summary with my memos), or turn on "내 표시와 메모도 보내기" (also send my highlights and memos) for questions, which is off by default. Lines you wrote or edited in a summary are sent along with your memos so that they are not repeated. A passage you select to ask about is sent with that question.
 - Papers set to stay on this device are never sent.
-- The ChatGPT sign-in tokens, summaries, conversations and suggested links stay on your Mac. They are not synced. A link you accept is synced like any other link.
+- The ChatGPT sign-in tokens and suggested links stay on your Mac. A link you accept is synced like any other link.
+- Summaries and conversations are synced through your own Supabase project so that you can read them on iPad. This starts once the server has the current `schema.sql`. Until then they stay on your Mac.
 - Making a summary again replaces only the lines the AI wrote. Lines you wrote or edited stay.
 - Summaries, answers and suggested links cite the sentences they came from, and the app drops any citation that does not match a real sentence. AI can still be wrong, so check the cited sentences.
+
+### AI on iPad
+
+The web app cannot sign in to ChatGPT or run Claude Code, so it asks your Mac. The request goes into your Supabase project, the Mac app picks it up, and the answer comes back the same way. No AI sign-in or key leaves the Mac.
+
+1. If you set up Supabase before January 2027, run [`supabase/schema.sql`](supabase/schema.sql) again in the SQL Editor. Your data is kept.
+2. Sign in to sync in both apps, and connect ChatGPT or Claude in the Mac app.
+3. Keep the Mac awake with Paper Notes running. You can turn this off with "iPad의 부탁에 답하기" (answer requests from iPad) in the AI tab in Settings.
 
 ## Sentence pair file
 
@@ -105,7 +115,7 @@ The Mac app and the web app must split sentences and merge changes by the same r
 
 - A native iPad app. It is planned; until then, use the web app.
 - Handwriting in the Mac app. It only shows handwriting made in the web app.
-- AI in the web app.
+- AI in the web app without a Mac, and finding links with AI in the web app.
 
 ## License
 

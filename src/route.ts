@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /** 창마다 주소가 있다. 라이브러리와 그래프는 앱 전체, 읽기·노트·연결은 논문 하나에 속한다. */
-export type Tab = 'read' | 'note' | 'links';
+export type Tab = 'read' | 'note' | 'ai' | 'links';
 export type Route =
   | { view: 'library'; filter: string }
   | { view: 'graph'; folder?: string }
@@ -11,7 +11,7 @@ export function parse(hash: string): Route {
   const [path, query = ''] = hash.replace(/^#\/?/, '').split('?');
   const [a, b, c] = path.split('/').map(decodeURIComponent), q = new URLSearchParams(query);
   if (a === 'graph') return { view: 'graph', folder: q.get('folder') ?? undefined };
-  if (a === 'paper' && b) return { view: 'paper', id: b, tab: c === 'note' || c === 'links' ? c : 'read', both: q.get('with') === 'note' };
+  if (a === 'paper' && b) return { view: 'paper', id: b, tab: c === 'note' || c === 'ai' || c === 'links' ? c : 'read', both: q.get('with') === 'note' };
   return { view: 'library', filter: b || 'all' };
 }
 

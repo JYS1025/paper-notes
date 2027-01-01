@@ -1,7 +1,7 @@
 import Foundation
 
 /// 웹 앱의 src/sync/merge.ts와 같은 규칙. 한쪽을 고치면 다른 쪽도 고친다.
-public enum Kind: String, Sendable, CaseIterable { case paper, file, folder, mark, link, pairs, anno, past }
+public enum Kind: String, Sendable, CaseIterable { case paper, file, folder, mark, link, pairs, anno, past, summary, talk, ask }
 public struct Row: Sendable, Equatable {
   public var kind: Kind, id: String, data: Fields, rev: Double
   public init(kind: Kind, id: String, data: Fields, rev: Double) { (self.kind, self.id, self.data, self.rev) = (kind, id, data, rev) }

@@ -27,6 +27,20 @@ test('서버: 마지막으로 받은 뒤의 변경만 빠짐없이 준다', asyn
   assert.equal((await db.pull(me, b.last)).rows.length, 0);
 });
 
+test('서버: 요약과 대화와 부탁을 받고, 무엇을 받는지 알려 준다', async () => {
+  const kinds = (await db.as<{ r: string[] }>(me, 'select public.kinds() as r'))[0].r;
+  assert.ok(['paper', 'summary', 'talk', 'ask'].every((k) => kinds.includes(k)));
+  const at = { kind: 'summary', id: 'p1' };
+  await db.push(me, [{ ...at, fields: { 'line:a': { text: 'AI' }, 'line:b': { text: 'AI' } }, at: { 'line:a': 100, 'line:b': 100 } }]);
+  // 두 기기에서 서로 다른 줄을 고치면 둘 다 남는다
+  await db.push(me, [{ ...at, fields: { 'line:a': { text: 'iPad에서' } }, at: { 'line:a': 200 } }]);
+  const [r] = await db.push(me, [{ ...at, fields: { 'line:b': { text: 'Mac에서' } }, at: { 'line:b': 150 } }]);
+  assert.deepEqual(r.data, { 'line:a': { text: 'iPad에서' }, 'line:b': { text: 'Mac에서' } });
+  assert.equal((await db.pull(other)).rows.length, 0);
+  await assert.rejects(db.push(me, [put('x', { a: 1 }, 1, 'unknown')]), /records_kind_check/);
+  await assert.rejects(db.as(null, 'select public.kinds()'), /permission denied/);
+});
+
 test('서버: 다른 계정과 로그인하지 않은 사람은 볼 수도 바꿀 수도 없다', async () => {
   assert.equal((await db.pull(other)).rows.length, 0);
   await db.push(other, [put('p1', { title: '남의 것' }, 999)]);

@@ -1,6 +1,7 @@
 import Dexie, { type EntityTable } from 'dexie';
 import type { Kind } from './lib/kinds.ts';
 import type { Pair, PairFile } from './lib/align.ts';
+import type { Ask } from './lib/ai.ts';
 import type { Data } from './sync/merge.ts';
 import type { Section, Sentence } from './lib/sentences.ts';
 
@@ -35,11 +36,15 @@ export type Past = { id: string; paperId: string; markId: string; memo: string; 
 export type Relation = 'support' | 'extend' | 'contrast' | 'same' | 'cite';
 export type Link = Synced & { from: string; to: string; relation: Relation; reason: string; by: 'me' | 'ai' };
 
+export type AiRecord = Data & { id: string; paperId: string; updatedAt: number };
+
 export const db = new Dexie('paper-notes') as Dexie & {
   papers: EntityTable<Paper, 'id'>; files: EntityTable<PdfFile, 'id'>; bytes: EntityTable<FileBytes, 'id'>;
   folders: EntityTable<Folder, 'id'>; marks: EntityTable<Mark, 'id'>; texts: EntityTable<FileText, 'id'>;
   pairs: EntityTable<PaperPairs, 'id'>; anno: EntityTable<AnnoState, 'id'>; links: EntityTable<Link, 'id'>;
   past: EntityTable<Past, 'id'>; base: EntityTable<{ key: string; data: Data }, 'key'>; meta: EntityTable<{ key: string; value: unknown }, 'key'>;
+  /** AI 요약과 대화. 번호는 논문의 것이다. 모양은 lib/ai.ts에 있다. */
+  summaries: EntityTable<AiRecord, 'id'>; talks: EntityTable<AiRecord, 'id'>; asks: EntityTable<Ask, 'id'>;
 };
 db.version(1).stores({
   papers: 'id, status, updatedAt, *folderIds', files: 'id, paperId, sha256', bytes: 'id', folders: 'id, parentId',
@@ -47,6 +52,7 @@ db.version(1).stores({
 });
 // base는 서버와 마지막으로 맞춘 값이다. 지금 값과 견주면 보낼 것이 나온다.
 db.version(2).stores({ past: 'id, paperId, markId', base: 'key', meta: 'key' });
+db.version(3).stores({ summaries: 'id', talks: 'id', asks: 'id, state' });
 
 export const uid = () => crypto.randomUUID();
 export const alive = <T extends { deletedAt?: number }>(list: T[]) => list.filter((x) => !x.deletedAt);

@@ -10,7 +10,7 @@ extension Store {
     case .folder: []
     case .link: [f["from"]?.string, f["to"]?.string].compactMap { $0 }
     case .anno: try fields(db, .file, String(id.prefix(36)))?["paperId"]?.string.map { [$0] } ?? []
-    case .file, .mark, .past: f["paperId"]?.string.map { [$0] } ?? []
+    case .file, .mark, .past, .summary, .talk, .ask: f["paperId"]?.string.map { [$0] } ?? []
     }
   }
   static func kept(_ db: Database) throws -> Set<String> { try Set(String.fetchAll(db, sql: "select paper from kept")) }
@@ -18,10 +18,10 @@ extension Store {
   /// 마지막으로 맞춘 뒤 바뀐 것을 모은다. '이 기기에만 보관'한 논문은 보내지 않고, 이미 보냈으면 서버에서 지운다.
   public func collect() throws -> [Change] { try db.read { try Self.collect($0) } }
   static func collect(_ db: Database) throws -> [Change] {
-    let kept = try kept(db), t = now(); var out: [Change] = []
-    let rows = try Row_.fetchAll(db, sql: "select kind, id, data, base from record where base is null or data <> base" + (kept.isEmpty ? "" : " or 1") + " order by case kind when 'paper' then 0 when 'file' then 1 else 2 end")
+    let kept = try kept(db), t = now(), all = try meta(db, "kinds")?.bool ?? false; var out: [Change] = []
+    let rows = try Row_.fetchAll(db, sql: "select kind, id, data, base from record where base is null or data <> base" + (kept.isEmpty ? "" : " or 1") + " order by case kind when 'paper' then 0 when 'file' then 1 when 'ask' then 3 else 2 end")
     for r in rows {
-      guard let kind = Kind(rawValue: r["kind"]) else { continue }
+      guard let kind = Kind(rawValue: r["kind"]), all || !Kind.extra.contains(kind) else { continue }
       let id: String = r["id"], data = try JSON(text: r["data"]).object, base = try (r["base"] as String?).map { try JSON(text: $0).object }
       if !kept.isEmpty, !kept.isDisjoint(with: try papers(db, kind, id, data)) { if base != nil { out.append(Change(kind: kind, id: id, forget: t)) }; continue }
       if kind == .anno { if base == nil || Merge.newer(data["record"] ?? .null, base?["record"] ?? .null) > 0 { out.append(Change(kind: kind, id: id, record: data)) }; continue }
@@ -102,7 +102,7 @@ extension Store {
         try db.execute(sql: "delete from kept where paper = ?", arguments: [paper])
         for s in shas { try Self.setMeta(db, "rm:\(s)", nil) }
         // 다시 맞출 때는 지금 시각으로 보내야 서버가 받아들인다
-        try db.execute(sql: "update record set data = json_set(data, '$.updatedAt', ?1) where (kind = 'paper' and id = ?2) or (kind in ('file', 'mark', 'past') and json_extract(data, '$.paperId') = ?2) or (kind = 'link' and ?2 in (json_extract(data, '$.from'), json_extract(data, '$.to')))", arguments: [Int64(now()), paper])
+        try db.execute(sql: "update record set data = json_set(data, '$.updatedAt', ?1) where (kind = 'paper' and id = ?2) or (kind in ('file', 'mark', 'past', 'summary', 'talk', 'ask') and json_extract(data, '$.paperId') = ?2) or (kind = 'link' and ?2 in (json_extract(data, '$.from'), json_extract(data, '$.to')))", arguments: [Int64(now()), paper])
       }
     }
   }

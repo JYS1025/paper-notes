@@ -3,7 +3,7 @@
 -- 기록 하나가 한 줄이다. 논문, 폴더, 표시, 주석처럼 종류가 달라도 같은 방식으로 맞춘다.
 create table if not exists public.records (
   user_id    uuid        not null default auth.uid() references auth.users (id) on delete cascade,
-  kind       text        not null check (kind in ('paper', 'file', 'folder', 'mark', 'link', 'pairs', 'anno', 'past')),
+  kind       text        not null check (kind in ('paper', 'file', 'folder', 'mark', 'link', 'pairs', 'anno', 'past', 'summary', 'talk', 'ask')),
   id         text        not null check (length(id) between 1 and 400),
   data       jsonb       not null,
   stamps     jsonb       not null default '{}',   -- 항목마다 고친 시각(ms). '*'는 그보다 오래된 변경을 받지 않는 선이다.
@@ -11,6 +11,9 @@ create table if not exists public.records (
   updated_at timestamptz not null default now(),
   primary key (user_id, kind, id)
 );
+-- 예전에 만든 표도 AI 요약(summary), 대화(talk), iPad가 Mac에 하는 부탁(ask)을 받게 한다.
+alter table public.records drop constraint if exists records_kind_check;
+alter table public.records add constraint records_kind_check check (kind in ('paper', 'file', 'folder', 'mark', 'link', 'pairs', 'anno', 'past', 'summary', 'talk', 'ask'));
 create index if not exists records_by_rev on public.records (user_id, rev);
 create sequence if not exists public.records_rev;
 
@@ -26,6 +29,10 @@ revoke all on public.records from anon, public;
 revoke all on sequence public.records_rev from anon, public;
 grant select, insert, update on public.records to authenticated;
 grant usage on sequence public.records_rev to authenticated;
+
+-- 이 서버가 받는 종류. 앱은 이것을 보고 AI 요약과 대화를 보낼지 정한다.
+create or replace function public.kinds()
+returns text[] language sql immutable set search_path = '' as $$ select array['paper', 'file', 'folder', 'mark', 'link', 'pairs', 'anno', 'past', 'summary', 'talk', 'ask'] $$;
 
 -- 받기: since 뒤에 바뀐 기록을 차례대로 준다.
 create or replace function public.pull(since bigint, lim int default 500)
@@ -111,8 +118,8 @@ begin
   return out_;
 end $$;
 
-revoke execute on function public.pull(bigint, int), public.push(jsonb) from public, anon;
-grant execute on function public.pull(bigint, int), public.push(jsonb) to authenticated;
+revoke execute on function public.kinds(), public.pull(bigint, int), public.push(jsonb) from public, anon;
+grant execute on function public.kinds(), public.pull(bigint, int), public.push(jsonb) to authenticated;
 
 -- PDF 보관함. 공개하지 않고, 파일 이름은 "사용자 번호/파일 해시.pdf"다.
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)

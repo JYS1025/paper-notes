@@ -97,6 +97,10 @@ public actor Server {
     guard case .array(let rows) = j["rows"], let last = j["last"].double else { throw ServerError.other("서버의 답을 읽지 못했습니다.") }
     return (rows.compactMap(Row.init), last)
   }
+  /// 서버가 받는 종류. 예전 schema.sql을 실행한 서버면 비어 있다.
+  func kinds() async throws -> Set<String> {
+    do { return Set(try JSON(data: try await call("rest/v1/rpc/kinds", "POST", body: Data("{}".utf8))).array.compactMap(\.string)) } catch ServerError.schema { return [] }
+  }
   func push(_ changes: [Change]) async throws -> [Row] {
     try JSON(data: try await call("rest/v1/rpc/push", "POST", body: (["changes": .array(changes.map(\.json))] as JSON).data)).array.compactMap(Row.init)
   }

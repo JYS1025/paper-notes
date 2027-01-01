@@ -16,6 +16,16 @@ import Observation
   public private(set) var last: Date?
   /// 받지 못한 PDF가 도착할 때마다 바뀐다
   public private(set) var arrived = 0
+  /// 서버가 요약과 대화, iPad의 부탁을 주고받을 수 있는지. schema.sql을 새로 실행해야 켜진다.
+  public private(set) var opened = false
+  /// iPad의 부탁에 답하는 중이면 창이 가려져 있어도 서버를 살핀다
+  @ObservationIgnored public var listens = false
+  /// 요약, 대화, 부탁이 왔을 때
+  @ObservationIgnored public var heard: ([(kind: Kind, id: String)]) -> Void = { _ in }
+  /// 마지막으로 부탁을 받은 때. 그 뒤 얼마 동안은 더 자주 살핀다.
+  @ObservationIgnored private var lately = Date.distantPast
+  @ObservationIgnored private var checked = Date.distantPast
+  @ObservationIgnored private var awake: (any NSObjectProtocol)?
   public let store: Store
   private let vault: Vault
   @ObservationIgnored private var server: Server?
@@ -29,7 +39,7 @@ import Observation
 
   public init(store: Store, vault: Vault) {
     (self.store, self.vault) = (store, vault)
-    last = store.lastSync()
+    last = store.lastSync(); opened = store.isOpened()
     if let s = vault.load() { server = Server(session: s, vault: vault); phase = .on; email = s.email }
   }
 
@@ -37,10 +47,16 @@ import Observation
     guard loops.isEmpty else { return }
     let region = DatabaseRegionObservation(tracking: Table("record"), Table("kept")).values(in: store.db)
     loops.append(Task { [weak self] in do { for try await _ in region { self?.later() } } catch {} })
-    loops.append(Task { [weak self] in while !Task.isCancelled { try? await Task.sleep(for: .seconds(8)); if self?.isActive == true { await self?.round(force: true) } } })
+    loops.append(Task { [weak self] in while !Task.isCancelled { self?.stayAwake(); try? await Task.sleep(for: .seconds(self?.pace ?? 8)); if let s = self, s.isActive || s.listens { await s.round(force: true) } } })
     monitor.pathUpdateHandler = { [weak self] p in let ok = p.status == .satisfied; Task { @MainActor in if ok { await self?.round(force: true) } else { self?.offline = true } } }
     monitor.start(queue: .global(qos: .utility))
     Task { await round(force: true) }
+  }
+  private var pace: Double { listens && opened ? Date().timeIntervalSince(lately) < 300 ? 2.5 : 6 : 8 }
+  /// 창이 가려져 있으면 macOS가 앱을 재운다. iPad의 부탁을 기다리는 동안은 깨어 있는다. Mac이 잠드는 것은 막지 않는다.
+  private func stayAwake() {
+    let on = listens && opened && phase == .on
+    if on, awake == nil { awake = ProcessInfo.processInfo.beginActivity(options: .userInitiatedAllowingIdleSystemSleep, reason: "iPad의 부탁 기다리기") } else if !on, let a = awake { ProcessInfo.processInfo.endActivity(a); awake = nil }
   }
   private func later() { soon?.cancel(); soon = Task { [weak self] in try? await Task.sleep(for: .seconds(1.2)); if !Task.isCancelled { await self?.round() } } }
 
@@ -82,10 +98,11 @@ import Observation
 
   private func exchange(_ server: Server) async throws {
     let store = store, user = await server.session.user
-    var last = try store.cursor(for: user), rows: [Row] = []
+    var last = try store.cursor(for: user), rows: [Row] = []; opened = store.isOpened()
+    if !opened, Date().timeIntervalSince(checked) > 60 { checked = .now; if try await server.kinds().contains("ask") { try store.open(); opened = true; last = 0 } }
     while true { let p = try await server.pull(since: last); rows += p.rows; last = p.last; if p.rows.count < 500 { break } }
     let (all, rev) = (rows, last)
-    try await Task.detached { try store.receive(all, cursor: (user, rev)) }.value
+    try await Task.detached { try store.receive(all, cursor: (user, rev)) }.value; notify(all)
     for _ in 0..<200 {
       let changes = try await Task.detached { try store.collect() }.value
       pending = changes.filter { $0.kind != .anno }.count
@@ -94,8 +111,12 @@ import Observation
       for c in changes { size += c.json.data.count; if !batch.isEmpty && (batch.count >= 200 || size > 900_000) { break }; batch.append(c) }
       if let t = batch.first(where: { $0.forget != nil })?.forget { try store.remember(forgets: t) }
       let sent = batch, back = try await server.push(sent)
-      try await Task.detached { try store.receive(back, sent: Dictionary(uniqueKeysWithValues: sent.map { ("\($0.kind.rawValue):\($0.id)", $0) })); try store.release(sent.filter { $0.forget != nil }) }.value
+      try await Task.detached { try store.receive(back, sent: Dictionary(uniqueKeysWithValues: sent.map { ("\($0.kind.rawValue):\($0.id)", $0) })); try store.release(sent.filter { $0.forget != nil }) }.value; notify(back)
     }
+  }
+  private func notify(_ rows: [Row]) {
+    let new = rows.filter { Kind.extra.contains($0.kind) }.map { (kind: $0.kind, id: $0.id) }; if new.isEmpty { return }
+    if new.contains(where: { $0.kind == .ask }) { lately = .now }; heard(new)
   }
 
   /// PDF를 올리고, 최근 논문부터 없는 것을 받는다.

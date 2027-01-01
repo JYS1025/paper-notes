@@ -29,9 +29,9 @@ struct DigestTests {
     var d = paper(); d.sentences = (0..<3000).map { Sentence(n: $0, text: String(repeating: "x", count: 200), section: "1") }; let (t, cut) = Digest.input(d); #expect(cut && t.count <= Digest.most)
   }
   @Test func findsProofAgainAfterNumbersMove() { var d = paper(); d.sentences.insert(Sentence(n: 0, text: "New.", section: ""), at: 0); #expect(Digest.locate(.init(n: 2, text: "We train two small matrices."), in: d) == d.sentences[3].n || d.sentences[3].text == "We train two small matrices."); #expect(Digest.locate(.init(n: 1, text: "gone"), in: d) == nil) }
-  @Test func summaryStaysOnThisDevice() throws {
+  @Test func summaryIsKeptButNotSentToOldServers() throws {
     let f = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), s = try Store(folder: f); defer { try? FileManager.default.removeItem(at: f) }
-    let x = Summary(parts: Digest.parts("- 요약 [1]", paper()), lang: .en, model: "m", at: 1, cut: false); try s.setSummary(x, of: "p"); #expect(try s.summary(of: "p") == x); #expect(try s.db.read { try Int.fetchOne($0, sql: "select count(*) from record") } == 0); try s.setSummary(nil, of: "p"); #expect(try s.summary(of: "p") == nil)
+    let x = Summary(parts: Digest.parts("- 요약 [1]", paper()), lang: .en, model: "m", at: 1, cut: false); try s.setSummary(x, of: "p"); #expect(try s.summary(of: "p") == x); #expect(try s.collect().isEmpty); try s.setSummary(nil, of: "p"); #expect(try s.summary(of: "p") == nil)
   }
   @Test func answersMyQuestionsOrTurnsThemIntoResearch() {
     let asks = [Digest.Question(mark: "m1", about: "왜 두 개?"), .init(mark: "m2", about: "다른 데서도?")]
@@ -75,9 +75,9 @@ struct DigestTests {
     let r = noteRows([Spot(mark: mark, lang: .en, sentences: [2])], [.en: paper().sentences], []), t: String = { var n = Note(); n.rows = r; return Digest.notes(n, .en) }()
     #expect(t.contains("## 독자가 표시한 곳과 메모") && t.contains("(의문) [2]") && t.contains("메모: 왜 두 개? 확인")); #expect(Digest.notes(Note(), .en).isEmpty)
   }
-  @Test func talkStaysOnThisDevice() throws {
+  @Test func talkIsKeptButNotSentToOldServers() throws {
     let f = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), s = try Store(folder: f); defer { try? FileManager.default.removeItem(at: f) }
-    let t = Talk(turns: [Turn(who: .me, text: "q", quote: "x"), Turn(who: .ai, text: "a [[1]]", proofs: [.init(n: 1, text: "s")], stopped: true)], lang: .en); try s.setTalk(t, of: "p"); #expect(try s.talk(of: "p") == t); #expect(try s.db.read { try Int.fetchOne($0, sql: "select count(*) from record") } == 0); try s.setTalk(Talk(lang: .en), of: "p"); #expect(try s.talk(of: "p") == nil)
+    let t = Talk(turns: [Turn(who: .me, text: "q", quote: "x"), Turn(who: .ai, text: "a [[1]]", proofs: [.init(n: 1, text: "s")], stopped: true)], lang: .en); try s.setTalk(t, of: "p"); #expect(try s.talk(of: "p") == t); #expect(try s.collect().isEmpty); try s.setTalk(Talk(lang: .en), of: "p"); #expect(try s.talk(of: "p") == nil)
   }
   @Test func addressesAndKeysAreWrittenSafely() { #expect(ChatGPT.form([("a b", "x+y&z=1/ㄱ")]) == "a b=x%2By%26z%3D1%2F%E3%84%B1"); #expect(ChatGPT.from64(ChatGPT.url64(Data([251, 255, 0, 62]))) == Data([251, 255, 0, 62])); #expect(Set((0..<200).map { _ in ChatGPT.random(24) }).count == 200) }
 }

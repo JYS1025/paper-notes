@@ -15,7 +15,7 @@ import PDFKit
   static func start() {
     guard let folder else { return }
     NSApp.setActivationPolicy(.accessory)
-    for k in ["filter", "sort", "sideLibrary", "sidePaper", "panel", "aiModel", "aiNotes", "aiEngine", "aiClaudeModel", "aiWelcomed", "sideWidth", "noteWidth", "graphWidth"] { UserDefaults.standard.removeObject(forKey: k) }
+    for k in ["filter", "sort", "sideLibrary", "sidePaper", "panel", "aiModel", "aiNotes", "aiEngine", "aiClaudeModel", "aiWelcomed", "aiHelps", "sideWidth", "noteWidth", "graphWidth"] { UserDefaults.standard.removeObject(forKey: k) }
     let cmd = folder.appending(path: "cmd"), out = folder.appending(path: "out")
     Task {
       while true {
@@ -35,6 +35,7 @@ import PDFKit
     switch a[0] {
     case "signin": return await m.sync.signIn(url: a[1], key: a[2], email: a[3], password: a[4]) ?? "ok"
     case "signout": await m.sync.signOut(); return "ok"
+    case "terminate": NSApp.terminate(nil); return "ok"
     case "sync": await m.sync.round(force: true); await m.sync.round(force: true); return m.sync.summary + (m.sync.error.isEmpty ? "" : " " + m.sync.error)
     case "list":
       let names = Dictionary(uniqueKeysWithValues: m.library.folders.map { ($0.id, $0.name) })
@@ -150,7 +151,7 @@ import PDFKit
     case "sheetlink": if let p = find(a[1]) { m.sheet = .link(a.count > 2 ? m.library.links.first : nil, paper: p.id) }; try? await Task.sleep(for: .milliseconds(900)); return "ok"
     case "shotsheet": guard let w = NSApp.windows.first(where: { $0.isVisible && $0.sheetParent != nil }), let v = w.contentView?.superview, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return "시트 없음" }; v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a[1])); return "ok"
     case "shotpop": guard let w = NSApp.windows.first(where: { $0.isVisible && $0.title.isEmpty && $0.sheetParent == nil }), let v = w.contentView?.superview, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return "작은 창 없음" }; v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a[1])); return "ok"
-    case "nosheet": m.sheet = nil; try? await Task.sleep(for: .milliseconds(400)); return "ok"
+    case "nosheet": m.sheet = nil; m.notice = nil; try? await Task.sleep(for: .milliseconds(400)); return "ok"
     case "reveal": guard let p = find(a[1]), let k = m.files(of: p.id).flatMap({ (try? m.store.marks(file: $0.id)) ?? [] }).first(where: { $0.quote.contains(a[2]) }) else { return "없음" }; m.reveal(k.id); return "ok"
     case "settings": NSApp.sendAction(Selector(("showSettingsWindow:")), to: nil, from: nil); try? await Task.sleep(for: .milliseconds(700)); return NSApp.windows.filter(\.isVisible).map(\.title).joined(separator: ", ")
     case "twins": return m.twins.map { "\(m.paper($0.paper)?.title ?? "") ~ \($0.other.title)" }.joined(separator: "\n")
@@ -199,6 +200,9 @@ import PDFKit
         for part in s.parts { out += "[\(part.title)]\n"; for l in part.lines { let ids: [String] = l.proofs.map { String($0.n) }; out += "- \(l.kind.map { "(\($0.name)) " } ?? "")\(l.text) <\(ids.joined(separator: ","))>\(l.mine ? " 내가" : "")\(l.about.map { " ← " + $0 } ?? "")\n" } }
         return out + "\(s.model) \(s.lang.rawValue) 자름 \(s.cut)"
       case "engine": ai.engine = a[2] == "claude" ? .claude : .chatgpt; if a.count > 3 { ai.claudeModel = a[3] }; if ai.engine == .claude { await ai.checkClaude() }; return "\(ai.engine.rawValue) \(ai.isOn) \(ai.claude.map { "\($0)" } ?? "-")"
+      case "place": guard let p = find(a[2]) else { return "없음" }; let id = (try? m.store.place(.summary, p.id)) ?? ""; ai.heard([(.ask, id)]); return id
+      case "state2": guard let p = find(a[2]) else { return "없음" }; return "\(ai.isWorking(p.id)) \(ai.works[p.id]?.parts.count ?? -1)"
+      case "helps": if a.count > 2 { ai.helps = a[2] == "1" }; return "\(ai.helps) \(m.sync.opened)"
       case "notes": ai.sendsNotes = a[2] == "1"; return "\(ai.sendsNotes)"
       case "ask": guard let p = find(a[2]), let d = Desk.open[p.id] else { return "없음" }; await wait { d.ready }; guard let (l, t) = d.source else { return "글 없음" }; ai.ask(p.id, a[3], quote: d.quote, t, l, notes: ai.notes(of: d)); d.quote = nil; if a.count > 4 { try? await Task.sleep(for: .milliseconds(Int(a[4])!)); return "받는 중 \(ai.answers[p.id]?.text.count ?? -1)자" }; await wait { !ai.isAsking(p.id) }; fallthrough
       case "talk": guard let p = find(a[2]) else { return "없음" }; ai.loadTalk(p.id); var out = ai.answers[p.id]?.error.map { "오류 " + $0.text + "\n" } ?? ""; for t in ai.talks[p.id]?.turns ?? [] { let ids: [String] = t.proofs.map { String($0.n) }; out += "\(t.who.rawValue)\(t.by.map { "[" + $0 + "]" } ?? "")\(t.stopped ? "(멈춤)" : ""): \(t.quote.map { "«" + $0.prefix(40) + "» " } ?? "")\(t.text.replacing("\n", with: " ⏎ ")) <\(ids.joined(separator: ","))>\n" }; return out.isEmpty ? "대화 없음" : out

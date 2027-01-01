@@ -13,6 +13,8 @@
 1. 왼쪽 메뉴의 **SQL Editor**를 엽니다.
 2. [supabase/schema.sql](supabase/schema.sql)의 내용을 전부 붙여 넣고 **Run**을 누릅니다.
 
+> 2027년 1월 전에 설정했다면 같은 방법으로 한 번 더 실행합니다. iPad에서 AI 요약과 묻기를 쓰는 데 필요합니다. 저장된 자료는 그대로입니다.
+
 ## 3. 내 계정 하나만 만들기
 
 1. **Authentication → Users → Add user**에서 새 사용자를 만들고 이메일과 비밀번호를 정합니다. 이메일 확인을 건너뛰는 선택(Auto Confirm)이 보이면 켭니다.

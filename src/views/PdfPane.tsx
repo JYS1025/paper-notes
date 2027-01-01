@@ -7,7 +7,7 @@ import { DocumentGate, DocumentScope, usePage, usePageList } from '@embedpdf/rea
 import { copySelection, SelectionClipboard, SelectionHandles, SelectionLayer, SelectionMenu, useSelection } from '@embedpdf/react/selection';
 import { SearchLayer } from '@embedpdf/react/search';
 import { Stage, useStage, useStageState } from '@embedpdf/react/stage';
-import { Copy, Eraser, Highlighter, MessageSquare, MessageSquarePlus, MousePointer2, NotebookText, Pencil, Redo2, Trash2, Underline, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
+import { Copy, Eraser, Highlighter, MessageCircleQuestionMark, MessageSquare, MessageSquarePlus, MousePointer2, NotebookText, Pencil, Redo2, Trash2, Underline, Undo2, ZoomIn, ZoomOut } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { alive, db, type Mark, type PaperPairs, type PdfFile } from '../db';
 import { counterpart } from '../lib/align';
@@ -19,11 +19,11 @@ import { onJump, type Jump } from '../pdf/jump';
 import { editors } from '../pdf/edit';
 import { syncMarks } from '../pdf/marks';
 import { device } from '../sync/device';
-import { mod, useLive } from '../ui/kit';
+import { mod, toast, useLive } from '../ui/kit';
 
 const place = (r: { x: number; y: number; width: number; height: number }) => ({ left: r.x, top: r.y, width: r.width, height: r.height });
 
-type Shared = { file: PdfFile; roomy?: boolean; onPage?: (page: number) => void; onOpenNote?: (key: string) => void; tools: boolean };
+type Shared = { file: PdfFile; roomy?: boolean; onPage?: (page: number) => void; onOpenNote?: (key: string) => void; /** 고른 글을 두고 AI에 묻기 */ onAsk?: (text: string) => void; tools: boolean };
 
 /** 화면에 보이지 않아도 주석을 저장하고 핵심 노트 기록과 맞춘다. */
 export function Keeper({ file }: { file: PdfFile }) {
@@ -57,7 +57,7 @@ export function PdfPane(props: Shared) {
   );
 }
 
-function Inner({ file, onPage, onOpenNote, tools, roomy }: Shared) {
+function Inner({ file, onPage, onOpenNote, onAsk, tools, roomy }: Shared) {
   const host = useRef<HTMLDivElement>(null), stage = useStage(), pages = usePageList();
   const { currentPageIndex, pageCount } = useStageState();
   // 유리 막대가 첫 쪽의 글을 가리지 않게 위쪽을 비워 둔다
@@ -93,7 +93,7 @@ function Inner({ file, onPage, onOpenNote, tools, roomy }: Shared) {
 
   return (
     <div className="pdf" ref={host} data-lang={file.lang}>
-      <div className="stage"><Stage style={{ width: '100%', height: '100%' }} overlay={<><SelectionMenu><SelectionActions /></SelectionMenu><SelectionHandles /><AnnotationMenu><MarkActions file={file} onOpenNote={onOpenNote} /></AnnotationMenu></>}>
+      <div className="stage"><Stage style={{ width: '100%', height: '100%' }} overlay={<><SelectionMenu><SelectionActions onAsk={onAsk} /></SelectionMenu><SelectionHandles /><AnnotationMenu><MarkActions file={file} onOpenNote={onOpenNote} /></AnnotationMenu></>}>
         {(page) => (
           <>
             <RenderLayer />
@@ -137,7 +137,7 @@ function Mirror({ file, index }: { file: PdfFile; index: number }) {
   return <>{lines.map(({ rect, kind }, i) => <span key={i} className="mir" style={{ ...place(page.transform.pageToViewRect(rect)), borderColor: KINDS.find((k) => k.id === kind)!.color }} />)}</>;
 }
 
-function SelectionActions() {
+function SelectionActions({ onAsk }: { onAsk?: (text: string) => void }) {
   const annotation = useAnnotation(), selection = useSelection();
   const mark = async (tool: string, memo = false) => {
     const { annotations } = await annotation.createFromSelection(tool);
@@ -152,6 +152,7 @@ function SelectionActions() {
         <button type="button" className="kd" onClick={() => void mark('hl-key', true)}><MessageSquarePlus size={16} />칠하고 메모</button>
         <button type="button" className="kd" onClick={() => void mark('underline')}><Underline size={16} />밑줄</button>
         <button type="button" className="kd" onClick={() => void copySelection(selection).then(() => selection.clear(), () => {})}><Copy size={16} />복사</button>
+        {onAsk && <button type="button" className="kd" onClick={() => void selection.readText().then((t) => { if (t.trim()) onAsk(t.replace(/\s+/g, ' ').trim()); selection.clear(); }, () => toast({ text: '고른 글을 읽지 못했습니다.' }))}><MessageCircleQuestionMark size={16} />묻기</button>}
       </div>
     </div>
   );

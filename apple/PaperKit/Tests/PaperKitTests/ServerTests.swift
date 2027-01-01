@@ -19,6 +19,20 @@ private let address = ProcessInfo.processInfo.environment["PAPER_SERVER"] ?? ""
     #expect(await y.signIn(url: "http://localhost:1", key: "k", email: "a", password: "x") == ServerError.offline.text)
     #expect(y.phase == .out)
   }
+  @Test func summariesWaitForTheNewSchema() async throws {
+    func old(_ on: Bool) async throws { _ = try await URLSession.shared.data(from: URL(string: address + "/test/old?v=\(on ? 1 : 0)")!) }
+    try await old(true); let (a, sa, _) = try await device(), p = UUID().uuidString.lowercased(), t = now()
+    try await a.db.write { try Store.put($0, .paper, p, ["title": "요약 있는 논문", "folderIds": [], "lang": "en", "createdAt": .number(t), "updatedAt": .number(t)]) }
+    try a.setTalk(Talk(turns: [Turn(who: .me, text: "물음")], lang: .en), of: p)
+    // 예전 서버에서도 다른 기록은 그대로 맞춘다
+    await sa.round(force: true); #expect(!sa.opened && sa.error.isEmpty && sa.pending == 0)
+    try await old(false); let (b, sb, _) = try await device(), (c, sc, _) = try await device(); #expect(sb.opened && sc.opened)
+    try a.open(); await sa.round(force: true); #expect(sa.opened && sa.error.isEmpty)
+    var heard: [String] = []; sb.heard = { heard += $0.map { "\($0.kind.rawValue):\($0.id)" } }; await sb.round(force: true); await sc.round(force: true)
+    #expect(try heard.contains("talk:\(p)") && b.talk(of: p)?.turns.first?.text == "물음" && c.talk(of: p) != nil)
+    // 이 기기에만 보관하면 다른 기기의 대화도 사라진다
+    try a.setKept(p, true); await sa.round(force: true); await sb.round(force: true); #expect(try b.talk(of: p) == nil && a.talk(of: p) != nil)
+  }
   @Test func anExpiredLoginIsRenewedOnce() async throws {
     let (_, _, v) = try await device()
     var old = try #require(v.load()); let first = old.refresh; old.expires = 0

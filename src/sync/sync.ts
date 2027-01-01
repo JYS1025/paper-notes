@@ -9,9 +9,11 @@ import { makePairs, storePdf } from '../lib/library';
 import { handleOf, readSnapshot } from '../pdf/engine';
 import { diff, fromFields, merge, newer, same, settle, stamps, toFields, type AnnoRecord, type Change, type Data, type Kind, type Row } from './merge';
 
-const TABLES = { paper: 'papers', file: 'files', folder: 'folders', mark: 'marks', link: 'links', past: 'past' } as const;
+const TABLES = { paper: 'papers', file: 'files', folder: 'folders', mark: 'marks', link: 'links', past: 'past', summary: 'summaries', talk: 'talks', ask: 'asks' } as const;
 type Plain = keyof typeof TABLES;
 const PLAIN = Object.keys(TABLES) as Plain[], WATCH = [...Object.values(TABLES), 'anno', 'pairs'];
+/** 나중에 더한 종류. 서버가 받을 수 있을 때만 보낸다. */
+const EXTRA: Kind[] = ['summary', 'talk', 'ask'];
 const BUCKET = 'papers', RECENT = 50, MONTH = 30 * 86_400_000;
 type Snapshot = { format: string; version: number; base: { sha256: string; sizeBytes: number }; records: AnnoRecord[]; resources: Record<string, string> };
 
@@ -26,8 +28,8 @@ export function config(): Config | null {
   try { const c = JSON.parse(localStorage.getItem('supabase') ?? 'null') as Config | null; return c?.url && c.key ? c : null; } catch { return null; }
 }
 
-export type SyncState = { phase: 'off' | 'out' | 'on'; email: string; busy: boolean; offline: boolean; error: string; pending: number; at: number };
-let state: SyncState = { phase: 'off', email: '', busy: false, offline: false, error: '', pending: 0, at: 0 };
+export type SyncState = { phase: 'off' | 'out' | 'on'; email: string; busy: boolean; offline: boolean; error: string; pending: number; at: number; /** 서버가 요약과 대화, Mac에 하는 부탁을 받는지 */ ai: boolean };
+let state: SyncState = { phase: 'off', email: '', busy: false, offline: false, error: '', pending: 0, at: 0, ai: false };
 const listeners = new Set<() => void>();
 const set = (change: Partial<SyncState>) => { const next = { ...state, ...change }; if (same(next, state)) return; state = next; listeners.forEach((f) => f()); };
 export const syncState = () => state;
@@ -48,19 +50,20 @@ function explain(e: unknown): { offline: boolean; text: string } {
 // ── 이 기기의 변경 모으기 ──────────────────────────────────────
 
 const keyOf = (kind: string, id: string) => `${kind}:${id}`;
+const hasAi = async () => !!(await db.meta.get('kinds'))?.value;
 async function keptPapers() { return new Set((await db.papers.toArray()).filter((p) => p.keepLocal).map((p) => p.id)); }
 
 /** 마지막으로 맞춘 뒤 바뀐 것을 모은다. '이 기기에만 보관'한 논문은 보내지 않고, 이미 보냈으면 서버에서 지운다. */
 async function collect(): Promise<Change[]> {
   const now = Date.now(), out: Change[] = [], bases = new Map((await db.base.toArray()).map((b) => [b.key, b.data]));
-  const files = new Map((await db.files.toArray()).map((f) => [f.id, f])), kept = await keptPapers();
+  const files = new Map((await db.files.toArray()).map((f) => [f.id, f])), kept = await keptPapers(), ai = await hasAi();
   const send = (kind: Kind, id: string, papers: (string | undefined)[], make: (base: Data | undefined) => Change | null) => {
     const base = bases.get(keyOf(kind, id));
     if (papers.some((p) => p && kept.has(p))) { if (base) out.push({ kind, id, forget: now }); return; }
     const c = make(base);
     if (c) out.push(c);
   };
-  for (const kind of PLAIN) for (const r of (await db.table(TABLES[kind]).toArray()) as Data[]) {
+  for (const kind of PLAIN) if (ai || !EXTRA.includes(kind)) for (const r of (await db.table(TABLES[kind]).toArray()) as Data[]) {
     const id = String(r.id), papers = kind === 'paper' ? [id] : kind === 'link' ? [r.from as string, r.to as string] : kind === 'folder' ? [] : [r.paperId as string];
     if (kind === 'past' && Number(r.updatedAt) < now - MONTH) { await db.past.delete(id); if (bases.has(keyOf(kind, id))) out.push({ kind, id, forget: now }); continue; }
     send(kind, id, papers, (base) => {
@@ -182,6 +185,10 @@ async function receive(rows: Row[], sent?: Map<string, Change>, cursor?: { user:
 
 const rpc = async <T,>(name: string, args: object): Promise<T> => { const { data, error } = await client!.rpc(name, args); if (error) throw error; return data as T; };
 
+let asked = 0;
+/** 예전 schema.sql만 실행한 서버에는 이 함수가 없다. */
+async function accepts() { try { return (await rpc<string[]>('kinds', {})).includes('ask'); } catch (e) { if ((e as { code?: string }).code === 'PGRST202') return false; throw e; } }
+
 async function exchange(me: string) {
   let meta = (await db.meta.get('sync'))?.value as { user: string; cursor: number } | undefined;
   if (meta?.user !== me) {
@@ -189,6 +196,9 @@ async function exchange(me: string) {
     await db.transaction('rw', db.base, db.anno, db.meta, async () => { await db.base.clear(); await db.anno.toCollection().modify({ synced: undefined }); await db.meta.clear(); });
     meta = { user: me, cursor: 0 };
   }
+  // 받게 되면 처음부터 다시 받는다. 예전 판의 앱이 모르고 지나친 기록이 있을 수 있다.
+  if (!(await hasAi()) && Date.now() - asked > 60_000) { asked = Date.now(); if (await accepts()) { await db.meta.put({ key: 'kinds', value: true }); meta = { user: me, cursor: 0 }; } }
+  set({ ai: await hasAi() });
   const rows: Row[] = [];
   let last = meta.cursor;
   for (;;) { const page = await rpc<{ rows: Row[]; last: number }>('pull', { since: last, lim: 500 }); rows.push(...page.rows); last = page.last; if (page.rows.length < 500) break; }
@@ -248,11 +258,12 @@ export function want(fileId: string) { if (!wanted.includes(fileId)) wanted.push
 /** '이 기기에만 보관'을 켜고 끈다. 켜면 서버와 다른 기기에서 지운다. */
 export async function setKeepLocal(paperId: string, on: boolean) {
   const own = await db.files.where('paperId').equals(paperId).toArray(), now = Date.now();
-  await db.transaction('rw', [db.papers, db.files, db.marks, db.links, db.past, db.anno], async () => {
+  await db.transaction('rw', [db.papers, db.files, db.marks, db.links, db.past, db.anno, db.summaries, db.talks], async () => {
     // 다시 맞출 때는 지금 시각으로 보내야 서버가 받아들인다
     await db.papers.update(paperId, { keepLocal: on, updatedAt: now });
     await db.files.where('paperId').equals(paperId).modify({ updatedAt: now }); await db.marks.where('paperId').equals(paperId).modify({ updatedAt: now });
     await db.links.filter((l) => l.from === paperId || l.to === paperId).modify({ updatedAt: now }); await db.past.where('paperId').equals(paperId).modify({ updatedAt: now });
+    for (const t of [db.summaries, db.talks]) await t.where('id').equals(paperId).modify({ updatedAt: now });
     await db.anno.where('id').anyOf(own.map((f) => f.id)).modify({ synced: undefined });
   });
   if (on) {
@@ -271,6 +282,9 @@ async function removals() {
 
 // ── 언제 맞추는가 ─────────────────────────────────────────────
 
+/** Mac의 답을 기다리는 동안은 더 자주 살핀다. Mac이 꺼져 있을 수 있으니 오래 기다리면 느긋해진다. */
+const waits = async () => (await db.asks.where('state').anyOf('wait', 'work').toArray()).some((a) => Date.now() - Math.max(a.at, a.beat ?? 0) < 300_000);
+let hurry = false, tick = 0;
 let running: Promise<void> | null = null, again = false, soon: ReturnType<typeof setTimeout> | undefined;
 
 /** 한 번에 하나만 돈다. force가 아니면 보낼 것이 있을 때만 서버에 묻는다. */
@@ -291,7 +305,7 @@ export function round(force = false): Promise<void> {
       const x = explain(e);
       if (!x.offline) console.error('동기화하지 못했습니다.', e);
       set({ offline: x.offline, error: x.offline ? '' : x.text });
-    } finally { set({ busy: false }); }
+    } finally { set({ busy: false }); hurry = await waits(); }
   })().catch((e) => console.error(e)).finally(() => { running = null; if (again) { again = false; void round(true); } });
   return running;
 }
@@ -317,7 +331,7 @@ function watch() {
     if (!Object.keys(parts).some((k) => WATCH.some((t) => k.startsWith(`idb://${db.name}/${t}/`)))) return;
     clearTimeout(soon); soon = setTimeout(() => void round(), 1200);
   });
-  setInterval(() => { if (document.visibilityState === 'visible') void round(true); }, 8000);
+  setInterval(() => { if (document.visibilityState === 'visible' && (hurry || ++tick % 5 === 0)) void round(true); }, 1600);
   for (const e of ['online', 'focus']) addEventListener(e, () => void round(true));
   addEventListener('offline', () => set({ offline: true }));
   document.addEventListener('visibilitychange', () => void round(document.visibilityState === 'visible'));
@@ -329,7 +343,7 @@ export async function startSync() {
   client = await connect(c);
   user = (await client.auth.getSession()).data.session?.user ?? null;
   const at = ((await db.meta.get('sync'))?.value as { at?: number } | undefined)?.at ?? 0;
-  set({ phase: user ? 'on' : 'out', email: user?.email ?? '', at });
+  set({ phase: user ? 'on' : 'out', email: user?.email ?? '', at, ai: await hasAi() });
   watch();
   void round(true);
 }

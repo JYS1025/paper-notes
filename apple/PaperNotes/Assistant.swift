@@ -131,7 +131,7 @@ import SwiftUI
   func edit(_ paper: String, _ name: String, _ undo: UndoManager?, _ change: (inout Summary) -> Void) { guard var s = saved[paper] else { return }; change(&s); put(s, of: paper, name, undo) }
   private func put(_ s: Summary?, of paper: String, _ name: String, _ undo: UndoManager?) {
     let was = saved[paper]; guard s != was else { return }
-    do { try store.setSummary(s, of: paper) } catch { tell("요약을 저장하지 못했습니다. \(error.localizedDescription)"); return }
+    do { try store.setSummary(s, of: paper, was: was) } catch { tell("요약을 저장하지 못했습니다. \(error.localizedDescription)"); return }
     saved[paper] = s; nonisolated(unsafe) let again = undo
     undo?.registerUndo(withTarget: self) { a in MainActor.assumeIsolated { a.put(was, of: paper, name, again) } }; undo?.setActionName(name)
   }
@@ -148,8 +148,8 @@ import SwiftUI
   func ask(_ paper: String, _ text: String, quote: String?, _ d: Document, _ lang: Lang, notes: String) {
     guard !isAsking(paper) else { return }; loadTalk(paper); add(Turn(who: .me, text: text, quote: quote), to: paper, lang); answer(paper, d, lang, notes: notes)
   }
-  private func add(_ t: Turn, to paper: String, _ lang: Lang) { var k = talks[paper] ?? Talk(lang: lang); k.lang = lang; k.turns.append(t); talks[paper] = k; keep(k, of: paper) }
-  private func keep(_ k: Talk?, of paper: String) { do { try store.setTalk(k, of: paper) } catch { tell("대화를 저장하지 못했습니다. \(error.localizedDescription)") } }
+  private func add(_ t: Turn, to paper: String, _ lang: Lang) { do { talks[paper] = try store.add(t, of: paper, lang) } catch { var k = talks[paper] ?? Talk(lang: lang); k.turns.append(t); talks[paper] = k; tell("대화를 저장하지 못했습니다. \(error.localizedDescription)") } }
+  private func clear(_ paper: String) { do { try store.setTalk(nil, of: paper) } catch { tell("대화를 저장하지 못했습니다. \(error.localizedDescription)") } }
   /// 마지막 물음에 답을 받는다. 실패했을 때 다시 부르면 같은 물음을 보낸다.
   func answer(_ paper: String, _ d: Document, _ lang: Lang, notes: String) {
     guard !isAsking(paper), let turns = talks[paper]?.turns, turns.last?.who == .me else { return }; answers[paper] = Answer()
@@ -168,7 +168,69 @@ import SwiftUI
     }
   }
   func hush(_ paper: String) { asking[paper]?.cancel() }
-  func forget(_ paper: String) { talks[paper] = nil; asking[paper]?.cancel(); answers[paper] = nil; keep(nil, of: paper) }
+  func forget(_ paper: String) { talks[paper] = nil; asking[paper]?.cancel(); answers[paper] = nil; clear(paper) }
+
+  // MARK: iPad의 부탁
+
+  /// iPad에서 보낸 요약과 물음에 이 Mac이 답할지
+  var helps = UserDefaults.standard.object(forKey: "aiHelps") as? Bool ?? true { didSet { UserDefaults.standard.set(helps, forKey: "aiHelps"); link?.listen(helps); if helps { take() } } }
+  /// 서버와 오가는 일은 동기화가 맡는다
+  struct Link { var device: String, fetch: (PaperFile) -> Void, send: () async -> Void, listen: (Bool) -> Void }
+  @ObservationIgnored var link: Link? { didSet { link?.listen(helps); take() } }
+  @ObservationIgnored private var helping: [String: Task<Void, Never>] = [:]
+  private struct Refusal: Error { var text: String; init(_ t: String) { text = t } }
+
+  /// 다른 기기에서 고친 요약과 대화를 화면에 얹고, 새 부탁이 있으면 맡는다
+  func heard(_ new: [(kind: Kind, id: String)]) {
+    for (kind, id) in new {
+      if kind == .summary { let s = try? store.summary(of: id); if saved[id] != s { saved[id] = s } } else if kind == .talk { let t = try? store.talk(of: id); if talks[id] != t { talks[id] = t } }
+    }
+    if new.contains(where: { $0.kind == .ask }) { take() }
+  }
+  private func take() {
+    guard let link else { return }
+    for a in (try? store.asks()) ?? [] where helping[a.id] == nil && (a.state == .wait || a.state == .work && a.by == link.device) && !store.isKept(a.paper) {
+      helping[a.id] = Task {
+        await help(a, link); helping[a.id] = nil
+        // 답하는 사이 다시 부탁했으면 이어서 한다
+        if let b = try? store.ask(a.id), b.at != a.at { take() }
+      }
+    }
+  }
+  private func help(_ a: Ask, _ link: Link) async {
+    let awake = ProcessInfo.processInfo.beginActivity(options: .userInitiated, reason: "iPad의 부탁에 답하기"); defer { ProcessInfo.processInfo.endActivity(awake) }
+    let p = a.paper, store = store
+    func say(_ s: Ask.State, text: String = "", parts: [Summary.Part]? = nil, error: String = "") -> Bool { let ok = (try? store.report(a, s, by: link.device, text: text, parts: parts, error: error)) ?? false; Task { await link.send() }; return ok }
+    guard helps else { _ = say(.fail, error: "Mac 앱 설정의 AI에서 ‘iPad의 부탁에 답하기’가 꺼져 있습니다."); return }
+    guard say(.work) else { return }
+    do {
+      if engine == .claude, claude?.isReady != true { while checking { try? await Task.sleep(for: .milliseconds(100)) }; await checkClaude() }
+      guard isOn else { throw Refusal("Mac 앱에 \(engine.rawValue)가 연결되어 있지 않습니다. Mac 앱 설정의 AI에서 연결해 주세요.") }
+      let (lang, d) = try await text(of: p, link), source = try store.source(of: p), note = a.noted ? await Study(store: store).note(source) : nil
+      switch a.what {
+      case .summary:
+        load(p); let was = saved[p]?.at; if !isWorking(p) { summarize(p, d, lang, note: note.flatMap { $0.rows.isEmpty ? nil : $0 }) }
+        while isWorking(p) { try? await Task.sleep(for: .milliseconds(1300)); if isWorking(p), !say(.work, parts: works[p]?.parts ?? []) { stop(p); return } }
+        if let e = works[p]?.error { works[p] = nil; throw e }; if saved[p]?.at == was { throw Refusal("Mac에서 멈췄습니다.") }
+      case .ask:
+        talks[p] = try store.talk(of: p); answers[p] = isAsking(p) ? answers[p] : nil
+        if !isAsking(p), talks[p]?.turns.last?.who == .me { answer(p, d, lang, notes: note.map { Digest.notes($0, lang) } ?? "") }
+        while isAsking(p) { try? await Task.sleep(for: .milliseconds(1300)); if isAsking(p), !say(.work, text: answers[p]?.text ?? "") { hush(p); return } }
+        if let e = answers[p]?.error { answers[p] = nil; throw e }; if talks[p]?.turns.last?.who == .me { throw Refusal("Mac에서 멈췄습니다.") }
+      }
+      _ = say(.done)
+    } catch { _ = say(.fail, error: (error as? Refusal)?.text ?? Self.words(error)) }
+  }
+  /// 논문의 글. PDF가 이 Mac에 없으면 받을 때까지 기다린다.
+  private func text(of paper: String, _ link: Link) async throws -> (Lang, Document) {
+    let store = store
+    for k in 0..<60 {
+      let files = try store.source(of: paper).files
+      if let f = files.first(where: { $0.lang == .en }) ?? files.first { if store.has(f) { if let x = try await Task.detached(operation: { try store.document(of: paper) }).value { return x }; break } else if k % 10 == 0 { link.fetch(f) } }
+      try await Task.sleep(for: .seconds(1.5))
+    }
+    throw Refusal("Mac에서 이 논문의 PDF를 읽지 못했습니다. Mac 앱에서 논문이 열리는지 확인해 주세요.")
+  }
 
   // MARK: 관계 찾기
 
@@ -328,9 +390,15 @@ struct AISettings: View {
         Picker("요약과 답을 맡길 AI", selection: $bound.engine) { ForEach(Assistant.Engine.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented)
         Toggle("물을 때 내 표시와 메모도 함께 보내기", isOn: $bound.sendsNotes)
       }
+      Section {
+        Toggle("iPad의 부탁에 답하기", isOn: $bound.helps)
+        if model.sync.phase == .out { Text("동기화에 로그인하면 쓸 수 있습니다.").foregroundStyle(.secondary) }
+        else if !model.sync.opened { Label("Supabase의 SQL Editor에서 새 schema.sql을 한 번 실행해야 합니다.", systemImage: "exclamationmark.triangle").foregroundStyle(.secondary) }
+        else { Text("iPad에서 요약이나 답을 부탁하면 이 Mac이 위에서 고른 AI로 만들어 보냅니다. 이 앱이 켜져 있고 Mac이 깨어 있어야 합니다.").foregroundStyle(.secondary) }
+      }
       if ai.engine == .claude { claude(ai, $bound.claudeModel) } else { chatgpt(ai, $bound.model) }
       Section {} footer: {
-        Text("요약을 만들거나, 묻거나, 관계를 찾을 때만 논문의 글을 \(ai.engine.firm)에 보냅니다. 표시와 메모는 물을 때 위에서 켰거나, 메모를 반영해 요약을 만들 때만 보내고, ‘이 기기에만 보관’한 논문은 보내지 않습니다. 요약과 대화, 받아들이지 않은 관계는 이 Mac에만 있습니다.").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
+        Text("요약을 만들거나, 묻거나, 관계를 찾을 때만 논문의 글을 \(ai.engine.firm)에 보냅니다. 표시와 메모는 물을 때 위에서 켰거나, 메모를 반영해 요약을 만들 때만 보내고, ‘이 기기에만 보관’한 논문은 보내지 않습니다. 요약과 대화는 동기화할 때 내 Supabase에도 저장되고, 받아들이지 않은 관계는 이 Mac에만 있습니다.").font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading)
       }
     }.formStyle(.grouped).fixedSize(horizontal: false, vertical: true).task { if ai.models.isEmpty { await ai.loadModels() } }.modifier(ClaudeWatch())
   }

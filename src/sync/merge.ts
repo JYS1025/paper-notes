@@ -1,5 +1,5 @@
 /** 서버와 주고받는 기록. 화면이나 저장소와 무관한 규칙만 둔다. */
-export type Kind = 'paper' | 'file' | 'folder' | 'mark' | 'link' | 'pairs' | 'anno' | 'past';
+export type Kind = 'paper' | 'file' | 'folder' | 'mark' | 'link' | 'pairs' | 'anno' | 'past' | 'summary' | 'talk' | 'ask';
 export type Data = Record<string, unknown>;
 export type Row = { kind: Kind; id: string; data: Data; rev: number };
 export type Change = { kind: Kind; id: string; fields?: Data; at?: Record<string, number>; record?: Data; forget?: number };

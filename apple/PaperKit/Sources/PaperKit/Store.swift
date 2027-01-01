@@ -21,12 +21,17 @@ public final class Store: Sendable {
     }
     // PDF에서 읽은 글. 이 기기에서만 쓰고 서버에 보내지 않는다.
     m.registerMigration("2") { try $0.execute(sql: "create table text (file text primary key, version integer not null, data text not null)") }
-    // AI가 쓴 요약. 이 기기에서만 쓰고 서버에 보내지 않는다.
+    // 예전에 요약과 대화를 두던 표. 6에서 record로 옮겼고, 원래 자료는 지우지 않는다.
     m.registerMigration("3") { try $0.execute(sql: "create table summary (paper text primary key, data text not null)") }
-    // 논문을 두고 AI와 나눈 말. 이것도 이 기기에만 둔다.
     m.registerMigration("4") { try $0.execute(sql: "create table talk (paper text primary key, data text not null)") }
     // AI가 제안한 관계. 받아들이기 전에는 이 기기에만 둔다.
     m.registerMigration("5") { try $0.execute(sql: "create table hint (id text primary key, data text not null)") }
+    // 요약과 대화도 iPad에서 볼 수 있게 다른 기록과 같은 표에 둔다
+    m.registerMigration("6") { db in
+      func read<T: Decodable>(_ table: String, _ type: T.Type) throws -> [(String, T)] { try Row_.fetchAll(db, sql: "select paper, data from \(table)").compactMap { r in let t: String = r["data"]; return (try? JSONDecoder().decode(T.self, from: Data(t.utf8))).map { (r["paper"], $0) } } }
+      for (paper, s) in try read("summary", Summary.self) where !s.parts.isEmpty { var f = s.fields(paper); f["updatedAt"] = .number(s.at); try Self.put(db, .summary, paper, f) }
+      for (paper, t) in try read("talk", Talk.self) where !t.turns.isEmpty { var f = t.fields(paper); f["updatedAt"] = .number(t.turns.map(\.at).max() ?? 0); try Self.put(db, .talk, paper, f) }
+    }
     try m.migrate(db)
   }
   public static func standard() throws -> Store { try Store(folder: .applicationSupportDirectory.appending(path: "PaperNotes", directoryHint: .isDirectory)) }

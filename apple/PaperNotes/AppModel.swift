@@ -78,7 +78,8 @@ struct Toast: Identifiable { let id = UUID(); var text: String, undo: (@MainActo
     guard !loaded else { return }
     library = (try? store.library()) ?? Library(); loaded = true
     Task { [store] in do { for try await l in store.observe() { library = l; prune() } } catch { notice = "자료를 읽지 못했습니다. \(error.localizedDescription)" } }
-    restoreTabs(); watchUndo(); sync.start(); ai.tell = { [weak self] in self?.notice = $0 }
+    restoreTabs(); watchUndo(); ai.tell = { [weak self] in self?.notice = $0 }
+    ai.link = .init(device: device, fetch: { [sync] in sync.want($0) }, send: { [sync] in await sync.round() }, listen: { [sync] in sync.listens = $0 }); sync.heard = { [ai] in ai.heard($0) }; sync.start()
   }
 
   // MARK: 탭

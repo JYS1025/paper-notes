@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 
 /// AI가 쓰고 내가 고치는 요약 문서. 줄마다 근거가 된 논문 문장을 적어 둔다.
 public struct Summary: Codable, Sendable, Equatable {
@@ -178,14 +177,4 @@ public enum Digest {
   }
   /// 저장해 둔 근거를 지금 읽은 글에서 다시 찾는다
   public static func locate(_ p: Summary.Proof, in d: Document) -> Int? { d.sentences[safe: p.n]?.text == p.text ? p.n : d.sentences.first { $0.text == p.text }?.n }
-}
-
-/// 요약은 이 기기에만 둔다
-extension Store {
-  public func summary(of paper: String) throws -> Summary? { try db.read { try String.fetchOne($0, sql: "select data from summary where paper = ?", arguments: [paper]) }.flatMap { try? JSONDecoder().decode(Summary.self, from: Data($0.utf8)) } }
-  public func setSummary(_ s: Summary?, of paper: String) throws {
-    try db.write { db in
-      if let s { try db.execute(sql: "insert into summary values (?, ?) on conflict (paper) do update set data = excluded.data", arguments: [paper, String(decoding: try JSONEncoder().encode(s), as: UTF8.self)]) } else { try db.execute(sql: "delete from summary where paper = ?", arguments: [paper]) }
-    }
-  }
 }

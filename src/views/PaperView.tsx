@@ -3,6 +3,7 @@ import { ChevronLeft, Columns2, Download, Ellipsis, FileDown, Search } from 'luc
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { alive, db, patch, type Folder, type Lang, type Mark, type Paper, type PdfFile } from '../db';
+import { locate, type Proof } from '../lib/ai';
 import { counterpart } from '../lib/align';
 import { toMarkdown } from '../lib/note';
 import { engine } from '../pdf/engine';
@@ -17,11 +18,12 @@ import { kindName, NoteView, useNote } from './NoteView';
 import { plugins } from '../pdf/plugins';
 import { FindBar } from './FindBar';
 import { PaperNav } from './PaperNav';
+import { AskView, SummaryView } from './AiView';
 import { Keeper, PdfPane } from './PdfPane';
 
 type PaperRoute = Extract<Route, { view: 'paper' }>;
 type Bar = (title: string, trail: React.ReactNode, mid?: React.ReactNode, lead?: React.ReactNode) => React.ReactNode;
-type Side = 'note' | 'pdf';
+type Side = 'note' | 'sum' | 'ask' | 'pdf';
 
 const renameFile = (name: string) => name.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 120);
 export function saveAs(data: BlobPart, name: string, type: string) {
@@ -48,6 +50,7 @@ function Inside({ route, bar, slot, onNavigate, paper, files }: { route: PaperRo
   const [sp, setSp] = useStored('split', 54), [side, setSide] = useStored<Side>('split-side', 'note'), [follow, setFollow] = useStored('follow', true);
   const [current, setCurrent] = useState(''), [focusMemo, setFocusMemo] = useState('');
   const note = useNote(paper.id), box = useRef<HTMLDivElement>(null), [rows, setRows] = useState(false);
+  const [ai, setAi] = useStored<'sum' | 'ask'>('ai-tab', 'sum'), [quote, setQuote] = useState('');
   const [find, setFind] = useState({ open: false, text: '', focus: 0 });
   // 한 논문 안에서 보기를 바꾼 것은 방문 기록에 쌓지 않는다. 브라우저의 뒤로도 논문을 연 곳으로 바로 간다.
   const nav = (tab: Tab, both = false) => go({ view: 'paper', id: paper.id, tab, both }, true), out = place();
@@ -111,6 +114,18 @@ function Inside({ route, bar, slot, onNavigate, paper, files }: { route: PaperRo
       void db.pairs.get(paper.id).then((p) => { const ids = m.sentences.flatMap((n) => counterpart(p?.pairs ?? [], m.lang, n)?.ids ?? []); if (ids.length) jump({ fileId: file.id, sentences: ids, flash: true }); else { void patch('papers', paper.id, { lang: at.lang }); jumpToMark(m); } });
     } else jumpToMark(m);
   };
+  /** AI가 밝힌 근거로 간다. 읽는 PDF가 다른 언어면 짝이 되는 문장으로 간다. */
+  const showProofs = async (proofs: Proof[], lang: Lang) => {
+    const from = files.find((f) => f.lang === lang) ?? file, [text, pairs] = await Promise.all([db.texts.get(from.id), db.pairs.get(paper.id)]);
+    const ids = proofs.map((p) => locate(p, text?.sentences ?? [])?.n).filter((n) => n !== undefined);
+    if (!ids.length) { toast({ text: '이 근거가 적힌 문장을 PDF에서 찾지 못했습니다.' }); return; }
+    if (!reading) nav('read');
+    const there = from.id === file.id ? ids : ids.flatMap((n) => counterpart(pairs?.pairs ?? [], lang, n)?.ids ?? []);
+    if (!there.length) await patch('papers', paper.id, { lang });
+    jump({ fileId: there.length ? file.id : from.id, sentences: there.length ? there : ids, flash: true });
+  };
+  /** 고른 대목을 두고 묻는다 */
+  const askAbout = (text: string) => { setQuote(text.slice(0, 2000)); setSide('ask'); nav('read', true); };
   const onPage = useCallback((page: number) => {
     if (!follow) return;
     const r = note?.rows.find((x) => x.mark.fileId === file.id && x.mark.page === page);
@@ -153,27 +168,29 @@ function Inside({ route, bar, slot, onNavigate, paper, files }: { route: PaperRo
       {slot && opened.includes(file.id) && createPortal(<div className="thru" onClick={(e) => { if ((e.target as Element).closest('.toc,.th,.mk')) onNavigate(); }}><PaperNav key={`nav-${file.id}`} file={file} finding={find.open && reading} toRead={toRead} onPick={(m) => { if (m.fileId === file.id) { setCurrent(m.id); toRead(); } else pick(m); }} /></div>, slot)}
       {bar(paper.title, <span className="cap glass">
         <IconButton label="본문 검색" keys={`${mod}F`} aria-pressed={find.open} onClick={() => (find.open ? setFind({ ...find, open: false }) : openFind.current())}><Search /></IconButton>
-        <button type="button" className="ib" aria-label="나란히 보기" title="나란히 보기" aria-pressed={both} disabled={route.tab === 'links'} onClick={() => nav('read', !both)}><Columns2 /></button>
+        <button type="button" className="ib" aria-label="나란히 보기" title="나란히 보기" aria-pressed={both} disabled={route.tab === 'links'} onClick={() => { /* 보던 것이 그대로 옆에 오게 한다 */ if (route.tab === 'ai') setSide(ai); else if (route.tab === 'note') setSide('note'); nav('read', !both); }}><Columns2 /></button>
         <Menu trigger={(o, on) => <IconButton label="내보내기" aria-expanded={on} onClick={o}><FileDown /></IconButton>}>{(close) => <>
           <button onClick={() => { void exportPdf(); close(); }}><Download />표시를 담은 PDF</button><button onClick={() => { void exportNote(); close(); }}><Download />핵심 노트 (Markdown)</button></>}</Menu>
         <PaperMenu paper={paper} files={files} folders={folders} trigger={(o, on) => <IconButton label="논문 메뉴" aria-expanded={on} onClick={o}><Ellipsis /></IconButton>} />
       </span>,
-        <Segmented label="보기" value={route.tab} options={[{ id: 'read', name: '읽기' }, { id: 'note', name: '핵심 노트' }, { id: 'links', name: '연결' }]} onChange={(t) => nav(t)} />,
+        <Segmented label="보기" value={route.tab} options={[{ id: 'read', name: '읽기' }, { id: 'note', name: '핵심 노트' }, { id: 'ai', name: 'AI' }, { id: 'links', name: '연결' }]} onChange={(t) => nav(t)} />,
         <span className="cap glass"><IconButton label={out.view === 'graph' ? '전체 그래프로' : '라이브러리로'} onClick={() => go(out)}><ChevronLeft /></IconButton></span>)}
       <div ref={box} className={`split${both ? ` two${rows ? ' rows' : ''}` : ''}`} style={{ '--sp': sp } as React.CSSProperties} hidden={route.tab === 'links'}>
         <div className="pane" hidden={!reading}>
           {other && <div className="lang cap glass"><Segmented<Lang> label="읽을 PDF" value={file.lang} options={[{ id: 'en', name: '원문' }, { id: 'ko', name: '번역' }]} onChange={(l) => void switchLang(l)} /></div>}
           {reading && find.open && opened.includes(file.id) && <FindBar key={`find-${file.id}`} file={file} other={other} text={find.text} focus={find.focus} setText={(text) => setFind((f) => ({ ...f, text }))} onClose={() => setFind((f) => ({ ...f, open: false }))} toOther={() => { if (other) void patch('papers', paper.id, { lang: other.lang }); }} />}
-          {reading && (opened.includes(file.id) ? <PdfPane key={file.id} file={file} tools roomy={!!other} onPage={onPage} onOpenNote={openNote} /> : <div className="wait">{!missing ? 'PDF를 여는 중' : sync.phase !== 'on' || sync.offline ? '이 PDF는 아직 이 기기에 없습니다. 연결되면 받습니다.' : 'PDF를 받는 중'}</div>)}
+          {reading && (opened.includes(file.id) ? <PdfPane key={file.id} file={file} tools roomy={!!other} onPage={onPage} onOpenNote={openNote} onAsk={askAbout} /> : <div className="wait">{!missing ? 'PDF를 여는 중' : sync.phase !== 'on' || sync.offline ? '이 PDF는 아직 이 기기에 없습니다. 연결되면 받습니다.' : 'PDF를 받는 중'}</div>)}
         </div>
         {both && <div className="dv" role="separator" tabIndex={0} aria-label="두 창의 크기 조절" aria-valuenow={Math.round(sp)} aria-orientation={rows ? 'horizontal' : 'vertical'} onPointerDown={drag} onKeyDown={(e) => { const d = { ArrowLeft: -3, ArrowUp: -3, ArrowRight: 3, ArrowDown: 3 }[e.key]; if (d) { e.preventDefault(); setSp(Math.min(75, Math.max(25, sp + d))); } }} />}
-        {(both || route.tab === 'note') && (
+        {(both || route.tab === 'note' || route.tab === 'ai') && (
           <div className="pane">
             {both && <div className="ph">
-              {other ? <Segmented<Side> label="오른쪽에 볼 것" value={side} options={[{ id: 'note', name: '핵심 노트' }, { id: 'pdf', name: other.lang === 'ko' ? '번역 PDF' : '원문 PDF' }]} onChange={setSide} /> : <strong>핵심 노트</strong>}
+              <Segmented<Side> label="오른쪽에 볼 것" value={side === 'pdf' && !other ? 'note' : side} options={[{ id: 'note', name: '핵심 노트' }, { id: 'sum', name: 'AI 요약' }, { id: 'ask', name: '묻기' }, ...(other ? [{ id: 'pdf' as const, name: other.lang === 'ko' ? '번역 PDF' : '원문 PDF' }] : [])]} onChange={setSide} />
               {side === 'note' && <label className="chk"><input type="checkbox" checked={follow} onChange={(e) => setFollow(e.target.checked)} />스크롤 따라가기</label>}
             </div>}
-            {both && side === 'pdf' && other ? (opened.includes(other.id) && <PdfPane key={other.id} file={other} tools={false} />) : <NoteView paper={paper} files={files} compact={both} current={current} onPick={pick} focusMemo={focusMemo} />}
+            {route.tab === 'ai' && <div className="ph"><Segmented label="AI" value={ai} options={[{ id: 'sum', name: 'AI 요약' }, { id: 'ask', name: '묻기' }]} onChange={setAi} /></div>}
+            {(both ? side : route.tab === 'ai' ? ai : '') === 'sum' ? <SummaryView paper={paper} files={files} compact={both} onProof={(p, l) => void showProofs(p, l)} /> : (both ? side : route.tab === 'ai' ? ai : '') === 'ask' ? <AskView paper={paper} files={files} compact={both} onProof={(p, l) => void showProofs(p, l)} quote={quote} setQuote={setQuote} />
+              : both && side === 'pdf' && other ? (opened.includes(other.id) && <PdfPane key={other.id} file={other} tools={false} />) : <NoteView paper={paper} files={files} compact={both} current={current} onPick={pick} focusMemo={focusMemo} />}
           </div>
         )}
       </div>

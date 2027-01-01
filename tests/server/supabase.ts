@@ -44,7 +44,7 @@ const b64 = (v: object) => Buffer.from(JSON.stringify(v)).toString('base64url');
 export async function serve(port: number, accounts: Record<string, string>) {
   const db = await database(), files = new Map<string, Buffer>(), users = new Map<string, string>(), tokens = new Map<string, string>();
   for (const email of Object.keys(accounts)) users.set(email, await db.addUser(email));
-  const state = { down: false, calls: 0 };
+  const state = { down: false, old: false, calls: 0 };
   const session = (email: string) => {
     const id = users.get(email)!, exp = Math.floor(Date.now() / 1000) + 3600, access_token = `${b64({ alg: 'HS256', typ: 'JWT' })}.${b64({ sub: id, email, role: 'authenticated', exp })}.${b64({ s: 1 })}`, refresh_token = randomUUID();
     tokens.set(refresh_token, email);
@@ -55,6 +55,12 @@ export async function serve(port: number, accounts: Record<string, string>) {
     res.setHeader('access-control-allow-origin', '*'); res.setHeader('access-control-allow-headers', '*, authorization, apikey, content-type, x-client-info, x-upsert, cache-control, prefer, content-profile, accept-profile, x-supabase-api-version'); res.setHeader('access-control-allow-methods', '*');
     if (req.method === 'OPTIONS') { res.writeHead(204); res.end(); return; }
     if (path === '/test/down') { state.down = url.searchParams.get('v') === '1'; send(200, state); return; }
+    // 예전 schema.sql만 실행한 서버인 척한다. v=0이면 지금 것을 다시 실행한다.
+    if (path === '/test/old') {
+      state.old = url.searchParams.get('v') === '1';
+      await db.pg.exec(state.old ? `drop function if exists public.kinds(); alter table public.records drop constraint records_kind_check; alter table public.records add constraint records_kind_check check (kind in ('paper', 'file', 'folder', 'mark', 'link', 'pairs', 'anno', 'past'));` : SCHEMA);
+      send(200, state); return;
+    }
     if (path === '/test/rows') { send(200, (await db.pg.query('select kind, id, data, stamps, rev from public.records order by rev')).rows); return; }
     if (path === '/test/files') { send(200, [...files].map(([k, v]) => [k, v.length])); return; }
     if (state.down) { req.socket.destroy(); return; }
@@ -76,6 +82,10 @@ export async function serve(port: number, accounts: Record<string, string>) {
       if (path === '/auth/v1/user') { send(user ? 200 : 401, { id: user }); return; }
       if (path.startsWith('/rest/v1/rpc/')) {
         const b = JSON.parse(body.toString()) as { since?: number; lim?: number; changes?: unknown[] };
+        if (path.endsWith('/kinds')) {
+          if (state.old) { send(404, { code: 'PGRST202', message: 'Could not find the function public.kinds without parameters in the schema cache' }); return; }
+          send(200, (await db.as<{ r: string[] }>(user, 'select public.kinds() as r'))[0].r); return;
+        }
         send(200, path.endsWith('/pull') ? await db.pull(user, b.since, b.lim) : await db.push(user, b.changes!)); return;
       }
       const file = path.match(/^\/storage\/v1\/object\/(?:authenticated\/)?papers\/(.+)$/)?.[1];

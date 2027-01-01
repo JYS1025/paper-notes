@@ -1,5 +1,4 @@
 import Foundation
-import GRDB
 
 /// 논문을 두고 주고받은 말. 답에는 근거가 된 문장을 적어 둔다.
 public struct Turn: Codable, Sendable, Equatable, Identifiable {
@@ -60,14 +59,4 @@ public enum Inquiry {
   public static func proofs(_ reply: String, _ d: Document) -> [Summary.Proof] { blocks(reply).flatMap(\.ids).reduce(into: [Int]()) { if !$0.contains($1) { $0.append($1) } }.compactMap { n in d.sentences[safe: n].flatMap { $0.aside == .ref || $0.aside == .float ? nil : .init(n: n, text: $0.text) } } }
   /// 다른 곳에 붙여 넣을 글. 번호는 뺀다.
   public static func plain(_ reply: String) -> String { Rich.dollars(mark.replace(reply, "")) }
-}
-
-/// 대화도 이 기기에만 둔다
-extension Store {
-  public func talk(of paper: String) throws -> Talk? { try db.read { try String.fetchOne($0, sql: "select data from talk where paper = ?", arguments: [paper]) }.flatMap { try? JSONDecoder().decode(Talk.self, from: Data($0.utf8)) } }
-  public func setTalk(_ t: Talk?, of paper: String) throws {
-    try db.write { db in
-      if let t, !t.turns.isEmpty { try db.execute(sql: "insert into talk values (?, ?) on conflict (paper) do update set data = excluded.data", arguments: [paper, String(decoding: try JSONEncoder().encode(t), as: UTF8.self)]) } else { try db.execute(sql: "delete from talk where paper = ?", arguments: [paper]) }
-    }
-  }
 }
