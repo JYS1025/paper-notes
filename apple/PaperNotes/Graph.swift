@@ -42,6 +42,8 @@ struct GraphBoard: View {
   /// 가운데에 둘 논문. 주면 확대와 끌기 없이 창에 맞춰 놓는다.
   var center: String?
   var state: GraphState?
+  /// 지금 앞에 보이는지. 논문 탭 뒤에 숨어 있을 때는 스크롤을 받지 않는다.
+  var front = true
   /// 찾는 말에 맞는 논문들. nil이면 모두 또렷하게 보인다.
   var found: Set<String>?
   @Binding var pick: GraphPick?
@@ -59,7 +61,7 @@ struct GraphBoard: View {
       .frame(width: g.size.width, height: g.size.height).contentShape(.rect)
       .onTapGesture { at in pick = near(at, spots).map { .link($0) } }
       .gesture(center == nil ? pan(g.size) : nil).simultaneousGesture(center == nil ? pinch(g.size) : nil)
-      .background { if state != nil { ScrollCatcher { dx, dy, zooming in scroll(dx, dy, zooming, g.size) } } }
+      .background { if state != nil { ScrollCatcher(on: front) { dx, dy, zooming in scroll(dx, dy, zooming, g.size) } } }
     }
     .clipped()
   }
@@ -155,16 +157,20 @@ struct GraphBoard: View {
 }
 /// 트랙패드로 굴리면 판을 옮기고, ⌘를 누르고 굴리면 확대한다
 struct ScrollCatcher: NSViewRepresentable {
-  let move: (Double, Double, Bool) -> Void
+  let on: Bool, move: (Double, Double, Bool) -> Void
   final class Catcher: NSView {
-    var move: ((Double, Double, Bool) -> Void)?; private var token: Any?
+    var on = true, move: ((Double, Double, Bool) -> Void)?; private var token: Any?
     override func viewDidMoveToWindow() {
       if let token { NSEvent.removeMonitor(token) }; token = nil; guard window != nil else { return }
-      token = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in guard let self, e.window === window, bounds.contains(convert(e.locationInWindow, from: nil)) else { return e }; let k = e.hasPreciseScrollingDeltas ? 1.0 : 8.0; move?(e.scrollingDeltaX * k, e.scrollingDeltaY * k, e.modifierFlags.contains(.command)); return nil }
+      token = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] e in guard let self, on, e.window === window, bounds.contains(convert(e.locationInWindow, from: nil)), !covered(e.locationInWindow) else { return e }; let k = e.hasPreciseScrollingDeltas ? 1.0 : 8.0; move?(e.scrollingDeltaX * k, e.scrollingDeltaY * k, e.modifierFlags.contains(.command)); return nil }
+    }
+    /// 그래프 위에 뜬 옆 판처럼 따로 스크롤되는 것이 그 자리에 있는지. 있으면 그쪽에 넘긴다.
+    private func covered(_ p: NSPoint) -> Bool {
+      guard let root = window?.contentView, let hit = root.hitTest(root.superview?.convert(p, from: nil) ?? p), let s = hit as? NSScrollView ?? hit.enclosingScrollView else { return false }; return !isDescendant(of: s)
     }
   }
-  func makeNSView(context: Context) -> Catcher { let v = Catcher(); v.move = move; return v }
-  func updateNSView(_ v: Catcher, context: Context) { v.move = move }
+  func makeNSView(context: Context) -> Catcher { let v = Catcher(); (v.on, v.move) = (on, move); return v }
+  func updateNSView(_ v: Catcher, context: Context) { (v.on, v.move) = (on, move) }
 }
 
 /// 라이브러리의 전체 그래프
@@ -179,7 +185,7 @@ struct LibraryGraph: View {
 
   var body: some View {
     let links = links, hints = hints
-    GraphBoard(papers: papers, links: links + hints, faint: Set(hints.map(\.id)), colors: GraphBoard.colors(model.library), state: model.graph, found: found, pick: $pick, open: open)
+    GraphBoard(papers: papers, links: links + hints, faint: Set(hints.map(\.id)), colors: GraphBoard.colors(model.library), state: model.graph, front: model.tab == nil, found: found, pick: $pick, open: open)
       .background(Theme.bg)
       .overlay(alignment: .bottomLeading) { legend }
       .overlay { if papers.isEmpty { Blank(icon: "point.3.connected.trianglepath.dotted", title: "아직 논문이 없습니다", text: "라이브러리에 논문을 넣으면 이곳에 나타납니다.") } }
