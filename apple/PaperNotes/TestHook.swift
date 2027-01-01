@@ -206,6 +206,13 @@ import PDFKit
       case "notes": ai.sendsNotes = a[2] == "1"; return "\(ai.sendsNotes)"
       case "ask": guard let p = find(a[2]), let d = Desk.open[p.id] else { return "없음" }; await wait { d.ready }; guard let (l, t) = d.source else { return "글 없음" }; ai.ask(p.id, a[3], quote: d.quote, t, l, notes: ai.notes(of: d)); d.quote = nil; if a.count > 4 { try? await Task.sleep(for: .milliseconds(Int(a[4])!)); return "받는 중 \(ai.answers[p.id]?.text.count ?? -1)자" }; await wait { !ai.isAsking(p.id) }; fallthrough
       case "talk": guard let p = find(a[2]) else { return "없음" }; ai.loadTalk(p.id); var out = ai.answers[p.id]?.error.map { "오류 " + $0.text + "\n" } ?? ""; for t in ai.talks[p.id]?.turns ?? [] { let ids: [String] = t.proofs.map { String($0.n) }; out += "\(t.who.rawValue)\(t.by.map { "[" + $0 + "]" } ?? "")\(t.stopped ? "(멈춤)" : ""): \(t.quote.map { "«" + $0.prefix(40) + "» " } ?? "")\(t.text.replacing("\n", with: " ⏎ ")) <\(ids.joined(separator: ","))>\n" }; return out.isEmpty ? "대화 없음" : out
+      case "visual":
+        // 그림은 다른 프로세스가 그려서 창 사진에 나오지 않는다. 그림만 따로 찍고, 안의 글을 실행해 본다.
+        func webs(_ v: NSView) -> [Web] { (v as? Web).map { [$0] } ?? v.subviews.flatMap(webs) }
+        let all = NSApp.windows.filter(\.isVisible).flatMap { $0.contentView.map(webs) ?? [] }; guard let w = a[2] == "last" ? all.last : all[safe: Int(a[2]) ?? 0] else { return "그림 없음" }
+        if a[3] == "where" { return "\(Int(w.convert(w.bounds, to: nil).minY))" }; if a[3] == "large" { NotificationCenter.default.post(name: VisualCard.enlarge, object: nil); return "ok" }
+        if a[3] == "shot" { let i = try? await w.takeSnapshot(configuration: nil); guard let t = i?.tiffRepresentation, let p = NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:]) else { return "못 찍음" }; try? p.write(to: URL(fileURLWithPath: a[4])); return "ok \(all.count) \(Int(w.frame.width))x\(Int(w.frame.height))" }
+        do { let r = try await w.evaluateJavaScript(a[4]); return "\(r ?? "없음")" } catch { return "오류 \((error as NSError).userInfo["WKJavaScriptExceptionMessage"] ?? error.localizedDescription)" }
       case "hush": if let p = find(a[2]) { ai.hush(p.id); await wait { !ai.isAsking(p.id) } }; return "ok"
       case "forget": if let p = find(a[2]) { ai.forget(p.id) }; return "ok"
       case "quote": guard let p = find(a[2]), let d = Desk.open[p.id] else { return "없음" }; return "\(d.panel.rawValue) \(d.quote ?? "-")"

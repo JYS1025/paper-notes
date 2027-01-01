@@ -67,11 +67,11 @@ export function Menu({ trigger, children, align = 'end' }: { trigger: (open: () 
   );
 }
 
-export function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function Sheet({ title, onClose, wide, children }: { title: string; onClose: () => void; /** 그림처럼 넓게 볼 것 */ wide?: boolean; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current?.showModal(); }, []);
   return (
-    <dialog ref={ref} aria-label={title} onClose={onClose} onClick={(e) => { if (e.target === ref.current) ref.current.close(); }}>
+    <dialog ref={ref} className={wide ? 'wide' : undefined} aria-label={title} onClose={onClose} onClick={(e) => { if (e.target === ref.current) ref.current.close(); }}>
       <div className="sh"><h2>{title}</h2>{children}</div>
     </dialog>
   );

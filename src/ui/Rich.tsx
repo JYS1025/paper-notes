@@ -1,7 +1,14 @@
 import { createElement as h, Fragment, memo, type ReactElement, type ReactNode } from 'react';
-import { readMath, shape, type Node } from '../lib/math';
+import { readMath, shape, type Face, type Node } from '../lib/math';
 import { runs } from '../lib/rich';
 
+/** WebKit은 글자 위의 모자를 너무 높이 띄운다. 글자에 붙는 부호를 써서 제자리에 둔다. */
+const SAFARI = /AppleWebKit/.test(navigator.userAgent) && !/Chrom|Edg/.test(navigator.userAgent), OVER: Record<string, string> = { 'ˆ': '\u0302', '˜': '\u0303', '˙': '\u0307', '¨': '\u0308', 'ˇ': '\u030c', '˘': '\u0306' };
+const slant = (s: string, face: Face) => {
+  const u = s.codePointAt(0)!;
+  if (face !== 'italic') return shape(s, face);
+  return s === 'h' ? 'ℎ' : u >= 65 && u <= 90 ? String.fromCodePoint(0x1d434 + u - 65) : u >= 97 && u <= 122 ? String.fromCodePoint(0x1d44e + u - 97) : u >= 0x3b1 && u <= 0x3c9 ? String.fromCodePoint(0x1d6fc + u - 0x3b1) : s;
+};
 const isOp = (n: Node): boolean => (n.t === 'word' && n.k === 'op') || (n.t === 'script' && isOp(n.on));
 const opens = (n?: Node) => !n || n.t === 'fence' || n.t === 'space' || (n.t === 'sym' && n.k !== 'ord');
 /** sin이나 log 같은 이름의 앞뒤를 조금 띈다 */
@@ -22,7 +29,9 @@ function draw(n: Node): ReactElement {
     case 'frac': return h('mfrac', n.bar ? null : { linethickness: '0' }, draw(n.a), draw(n.b));
     case 'root': return n.n ? h('mroot', null, draw(n.on), draw(n.n)) : h('msqrt', null, draw(n.on));
     case 'fence': return h('mrow', null, n.l && n.l !== '.' ? h('mo', { fence: 'true', stretchy: 'true', form: 'prefix' }, n.l) : null, draw(n.on), n.r && n.r !== '.' ? h('mo', { fence: 'true', stretchy: 'true', form: 'postfix' }, n.r) : null);
-    case 'accent': return h('mover', { accent: 'true' }, draw(n.on), h('mo', { stretchy: 'false' }, n.s));
+    case 'accent':
+      if (SAFARI && n.on.t === 'sym' && OVER[n.s]) return h('mi', null, slant(n.on.s, n.on.face) + OVER[n.s]);
+      return h('mover', { accent: 'true' }, draw(n.on), h('mo', { stretchy: 'false' }, n.s));
     case 'line': return n.under ? h('munder', null, draw(n.on), h('mo', { stretchy: 'true' }, '_')) : h('mover', { accent: 'true' }, draw(n.on), h('mo', { stretchy: 'true' }, '‾'));
     case 'stack': return n.over ? h('mover', null, draw(n.on), draw(n.over)) : h('munder', null, draw(n.on), draw(n.under!));
     case 'space': return h('mspace', { width: `${n.em}em` });

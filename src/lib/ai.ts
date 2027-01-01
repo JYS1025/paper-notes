@@ -1,6 +1,7 @@
 import type { Lang } from '../db.ts';
 import type { Data } from '../sync/merge.ts';
 import type { Sentence } from './sentences.ts';
+import { visualTitle } from './visual.ts';
 
 /** 요약과 대화, Mac에 하는 부탁을 기록으로 적는 법. Mac 앱의 Help.swift, Chat.swift와 같은 모양이다. */
 export type Proof = { n: number; text: string };
@@ -29,8 +30,8 @@ export function readSummary(r: Data | undefined): Summary | null {
 }
 export const readTurns = (r: Data | undefined): Turn[] => (r ? under<Omit<Turn, 'id'>>(r, 'turn:').map((t) => ({ ...t, proofs: t.proofs ?? [] })).sort((a, b) => a.at - b.at || Number(a.who === 'ai') - Number(b.who === 'ai') || (a.id < b.id ? -1 : 1)) : []);
 
-/** 답 한 덩이. 문단, 목록의 한 줄, 작은 제목 */
-export type Block = { kind: 'text' | 'item' | 'title' | 'code'; text: string; ids: number[] };
+/** 답 한 덩이. 문단, 목록의 한 줄, 작은 제목, 그림. open은 그림을 아직 다 받지 못했다는 뜻이다. */
+export type Block = { kind: 'text' | 'item' | 'title' | 'code' | 'visual'; text: string; ids: number[]; name?: string; open?: boolean };
 const REF = /\s*\[\[\s*(\d+(?:\s*[,;]\s*\d+)*)\s*\]\]/g, HALF = /\s*\[(?:\[[\d\s,;]*\]?)?$/, ITEM = /^(?:[-*•]|\d{1,2}[.)])\s+/, TITLE = /^#{1,6}\s+/;
 /** 답을 덩이로 나누고, 번호는 글에서 떼어 덩이에 붙인다. 받는 중이면 덜 온 번호를 감춘다. */
 export function blocks(reply: string, done = true): Block[] {
@@ -38,7 +39,12 @@ export function blocks(reply: string, done = true): Block[] {
   let code = false, joins = false;
   for (const raw of (done ? reply : reply.replace(HALF, '')).split('\n')) {
     const last = out[out.length - 1];
-    if (raw.trim().startsWith('```')) { code = !code; joins = false; if (code) out.push({ kind: 'code', text: '', ids: [] }); continue; }
+    if (raw.trim().startsWith('```')) {
+      code = !code; joins = false;
+      const name = code ? visualTitle(raw) : null;
+      if (code) out.push(name ? { kind: 'visual', text: '', ids: [], name, open: true } : { kind: 'code', text: '', ids: [] }); else if (last.kind === 'visual') last.open = false;
+      continue;
+    }
     if (code) { last.text += (last.text ? '\n' : '') + raw; continue; }
     const ids = [...raw.matchAll(REF)].flatMap((m) => m[1].match(/\d+/g)!.map(Number)), l = raw.replace(REF, '').trim();
     // 목록 표시만 있고 글이 없는 줄은 받다가 멈춘 자리다
@@ -46,7 +52,7 @@ export function blocks(reply: string, done = true): Block[] {
     const item = l.match(ITEM)?.[0];
     if (TITLE.test(l)) { out.push({ kind: 'title', text: l.replace(TITLE, ''), ids }); joins = false; } else if (item) { out.push({ kind: 'item', text: (/^\d/.test(item) ? `${item.trim()} ` : '') + l.slice(item.length), ids }); joins = false; } else if (joins) { last.text += ` ${l}`; last.ids.push(...ids); } else { out.push({ kind: 'text', text: l, ids }); joins = true; }
   }
-  return out.map((b) => ({ ...b, ids: [...new Set(b.ids)] })).filter((b) => b.text);
+  return out.map((b) => ({ ...b, ids: [...new Set(b.ids)] })).filter((b) => b.text || b.open);
 }
 
 /** 저장해 둔 근거를 지금 읽은 글에서 다시 찾는다 */

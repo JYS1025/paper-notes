@@ -35,14 +35,19 @@ private struct Transcript: View {
       ScrollView {
         VStack(alignment: .leading, spacing: 16) {
           if turns.isEmpty { hello }
-          ForEach(turns) { t in TurnView(turn: t, pages: t.proofs.map { pages[$0] }, sign: signs[t.id]) { desk.show($0, from: lang) }.equatable() }
+          ForEach(turns) { t in TurnView(turn: t, pages: t.proofs.map { pages[$0] }, sign: signs[t.id], last: t.id == turns.last?.id, go: { desk.show($0, from: lang) }, ask: { ai.ask(id, $0, in: desk) }).equatable() }
           Pending(desk: desk, id: id) { scroll.scrollTo("end", anchor: .bottom) }
           Color.clear.frame(height: 1).id("end")
         }.padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10).frame(maxWidth: .infinity, alignment: .leading)
       }
-      .onChange(of: turns.count, initial: true) { find(turns); scroll.scrollTo("end", anchor: .bottom) }
+      .onChange(of: turns.count, initial: true) { find(turns); settle(turns, scroll) }
     }
     .onChange(of: desk.ready) { find(turns) }.onChange(of: desk.note.texts.count) { find(turns) }
+  }
+  /// 새 말이 보이게 한다. 그림은 뜬 뒤에 커지므로, 그림이 든 답은 끝이 아니라 물음부터 보이게 하고 한 번 더 맞춘다.
+  private func settle(_ turns: [Turn], _ scroll: ScrollViewProxy) {
+    guard let last = turns.last, last.who == .ai, Visual.has(last.text), let q = turns.last(where: { $0.who == .me }) else { scroll.scrollTo("end", anchor: .bottom); return }
+    scroll.scrollTo(q.id, anchor: .top); Task { try? await Task.sleep(for: .milliseconds(700)); scroll.scrollTo(q.id, anchor: .top) }
   }
   /// 답한 모델이 앞의 답과 달라진 곳에만 이름을 적는다
   private func signs(_ turns: [Turn]) -> [String: String] { var last: String?, out: [String: String] = [:]; for t in turns { if let b = t.by, b != last { out[t.id] = b; last = b } }; return out }
@@ -56,7 +61,7 @@ private struct Transcript: View {
     VStack(alignment: .leading, spacing: 10) {
       Text("AI에 묻기").font(.title2)
       Text("이 논문에 대해 궁금한 것을 물어보세요. 답마다 근거가 된 쪽을 알려 줍니다. PDF에서 문장을 고르고 ⌥⌘A를 누르면 그 대목에 대해 물을 수 있습니다.").foregroundStyle(Theme.label2).fixedSize(horizontal: false, vertical: true)
-      ForEach(["이 논문이 새로 한 일은 무엇이야?", "방법을 쉽게 설명해 줘", "실험 결과에서 주의할 점은?"], id: \.self) { q in Button(q) { model.ai.ask(id, q, in: desk) }.buttonStyle(CapsuleStyle()).disabled(!desk.ready) }
+      ForEach(["이 논문이 새로 한 일은 무엇이야?", "방법을 그림으로 설명해 줘", "실험 결과에서 주의할 점은?"], id: \.self) { q in Button(q) { model.ai.ask(id, q, in: desk) }.buttonStyle(CapsuleStyle()).disabled(!desk.ready) }
     }.padding(.top, 6)
   }
 }
@@ -70,7 +75,7 @@ private struct Pending: View {
       if let answer {
         if let e = answer.error { Trouble(error: e, title: "답을 받지 못했습니다") { if let (l, d) = desk.source { ai.answer(id, d, l, notes: ai.notes(of: desk)) } } }
         else if answer.text.isEmpty { HStack(spacing: 8) { ProgressView().controlSize(.small); Text("논문을 읽고 있습니다").foregroundStyle(Theme.label2) } }
-        else { Reply(text: answer.text, proofs: [], pages: [], done: false) { _ in } }
+        else { Reply(text: answer.text, proofs: [], pages: [], done: false, go: { _ in }) }
       }
     }.onChange(of: answer?.text) { follow() }.onChange(of: answer?.error) { follow() }
   }
@@ -115,15 +120,15 @@ private struct Quote: View {
   var body: some View { HStack(alignment: .top, spacing: 8) { Capsule().fill(Theme.label3).frame(width: 2); Text(text).font(.callout12).foregroundStyle(Theme.label2).lineLimit(lines) }.fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading).help(text) }
 }
 private struct TurnView: View, Equatable {
-  let turn: Turn, pages: [Int?], sign: String?, go: ([Summary.Proof]) -> Void
-  nonisolated static func == (a: Self, b: Self) -> Bool { a.turn == b.turn && a.pages == b.pages && a.sign == b.sign }
+  let turn: Turn, pages: [Int?], sign: String?, /** 마지막 말인지. 그림을 부탁하는 단추는 여기에만 둔다. */ last: Bool, go: ([Summary.Proof]) -> Void, ask: (String) -> Void
+  nonisolated static func == (a: Self, b: Self) -> Bool { a.turn == b.turn && a.pages == b.pages && a.sign == b.sign && a.last == b.last }
   var body: some View {
     Group {
       if turn.who == .me {
         VStack(alignment: .leading, spacing: 6) { if let q = turn.quote { Quote(text: q, lines: 3) }; Text(turn.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
           .padding(.horizontal, 12).padding(.vertical, 8).background(Theme.fill2, in: .rect(cornerRadius: 15)).padding(.leading, 28).frame(maxWidth: .infinity, alignment: .trailing)
       } else {
-        VStack(alignment: .leading, spacing: 6) { if let sign { Text(sign).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.label3) }; Reply(text: turn.text, proofs: turn.proofs, pages: pages, done: true, go: go); if turn.stopped { Text("답을 받다가 멈췄습니다").font(.callout12).foregroundStyle(Theme.label3) } }
+        VStack(alignment: .leading, spacing: 6) { if let sign { Text(sign).font(.system(size: 11, weight: .medium)).foregroundStyle(Theme.label3) }; Reply(text: turn.text, proofs: turn.proofs, pages: pages, done: true, go: go, fix: last ? { ask("방금 그림에서 오류가 났어. 고쳐서 다시 그려 줘. 오류: \($0)") } : nil); if last, !turn.stopped, !Visual.has(turn.text) { Button { ask("방금 답을 그림으로 설명해 줘") } label: { Label("그림으로 보기", systemImage: "chart.xyaxis.line") }.buttonStyle(CapsuleStyle()).padding(.top, 4) }; if turn.stopped { Text("답을 받다가 멈췄습니다").font(.callout12).foregroundStyle(Theme.label3) } }
       }
     }.contextMenu { Button("복사") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(Inquiry.plain(turn.text), forType: .string) } }
   }
@@ -131,12 +136,14 @@ private struct TurnView: View, Equatable {
 /// 답 한 번. 문단마다 근거가 된 쪽을 단다.
 private struct Reply: View {
   let text: String, proofs: [Summary.Proof], pages: [Int?], done: Bool, go: ([Summary.Proof]) -> Void
+  var fix: ((String) -> Void)? = nil
   var body: some View {
     let blocks = Inquiry.blocks(text, done: done), known = Dictionary(proofs.enumerated().map { ($1.n, (proof: $1, page: $0 < pages.count ? pages[$0] : nil)) }, uniquingKeysWith: { a, _ in a })
     VStack(alignment: .leading, spacing: 9) {
       ForEach(Array(blocks.enumerated()), id: \.offset) { _, b in
         let found = b.ids.compactMap { known[$0] }
-        if b.kind == .code { Text(b.text).font(.system(size: 12, design: .monospaced)).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.fill, in: .rect(cornerRadius: 8)).fixedSize(horizontal: false, vertical: true) }
+        if b.kind == .visual { VisualCard(name: b.name, html: b.text, open: b.open, done: done, fixable: fix != nil, fix: fix).equatable().padding(.vertical, 4) }
+        else if b.kind == .code { Text(b.text).font(.system(size: 12, design: .monospaced)).padding(8).frame(maxWidth: .infinity, alignment: .leading).background(Theme.fill, in: .rect(cornerRadius: 8)).fixedSize(horizontal: false, vertical: true) }
         else { Paragraph(block: b, from: Sources(found.map(\.proof), found.map(\.page)), open: !done, go: go).equatable() }
       }
     }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)

@@ -17,7 +17,7 @@ The interface is in Korean.
 - **Original and translation.** Add an English PDF and its Korean translation in any order: the app recognizes the pair and bundles them, with an undo. Then read them side by side. A highlight in one also appears faintly on the matching sentence in the other.
 - **Links.** Connect papers by how they relate (extends, disagrees, cites, and so on), record why, and see them as a graph.
 - **AI summary.** Turn a paper into a Korean summary document with your own ChatGPT plan or with Claude Code, including the implementation details worth reusing. Each line links to the sentences it is based on, and you can edit, add, move or delete lines. LaTeX formulas are rendered. If you let it read your memos, it answers your marked questions or develops them into research questions.
-- **Ask about a paper.** Chat about the open paper in the side panel, or select a passage and ask about it. Answers link to the sentences they come from.
+- **Ask about a paper.** Chat about the open paper in the side panel, or select a passage and ask about it. Answers link to the sentences they come from. When a picture explains better than text, the answer includes a diagram or a small interactive figure, such as a slider or a step-by-step view.
 - **AI on iPad, through your Mac.** Request a summary or ask a question in the web app, and your Mac app makes the answer with the account you connected there. Answers wait until the Mac is awake and the app is running.
 - **Find links with AI (Mac app).** Compare papers and get suggested links with a reason and the sentences behind them. A suggestion becomes a link only when you accept it.
 - **Library.** Sort papers into folders and by reading status, and search titles and memos. The Mac app opens papers in tabs.
@@ -78,6 +78,7 @@ What is sent and what stays on your Mac:
 - The ChatGPT sign-in tokens and suggested links stay on your Mac. A link you accept is synced like any other link.
 - Summaries and conversations are synced through your own Supabase project so that you can read them on iPad. This starts once the server has the current `schema.sql`. Until then they stay on your Mac.
 - Making a summary again replaces only the lines the AI wrote. Lines you wrote or edited stay.
+- Figures in answers are HTML written by the AI. They run in an isolated frame that has no network access and cannot read your library. Values the AI made up for illustration are supposed to be labelled as examples, but check them against the paper.
 - Summaries, answers and suggested links cite the sentences they came from, and the app drops any citation that does not match a real sentence. AI can still be wrong, so check the cited sentences.
 
 ### AI on iPad

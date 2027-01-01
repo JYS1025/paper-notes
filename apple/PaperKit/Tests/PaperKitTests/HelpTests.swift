@@ -60,4 +60,16 @@ import Testing
     try s.patch(.ask, id, ["state": "stop"]); #expect(try !s.report(a, .done, by: "mac") && s.ask(id)?.state == .stop)
     try s.patch(.ask, id, ["state": "wait", "at": .number(a.at + 10)]); #expect(try !s.report(a, .work, by: "mac") && s.ask(id)?.state == .wait)
   }
+  @Test func picturesAreReadApartFromTheText() {
+    let r = "먼저 글 [[1]]\n\n```visual 흐름\n<p>a</p>\n<script>const m=[[1,2],[3]]</script>\n```\n뒤의 글 [[2]]", b = Inquiry.blocks(r)
+    #expect(b.map(\.kind) == [.text, .visual, .text] && b[1].name == "흐름" && !b[1].open && b[1].text.hasSuffix("[3]]</script>") && b.map(\.ids) == [[1], [], [2]])
+    let half = Inquiry.blocks("```visual\n", done: false); #expect(half.count == 1 && half[0].open && half[0].name == "그림")
+    #expect(Inquiry.blocks("```python\nx=1\n```")[0].kind == .code && !Visual.has("```python\nx=1\n```") && Visual.has(r))
+    #expect(Inquiry.plain(r) == "먼저 글\n\n[그림: 흐름]\n뒤의 글"); #expect(Visual.page("<p>x</p>").contains("default-src 'none'"))
+  }
+  @Test func onlyTheLastPictureIsSentAgain() {
+    func say(_ who: Turn.Who, _ t: String) -> Turn { Turn(who: who, text: t) }
+    let m = Inquiry.messages("논문", [say(.me, "1"), say(.ai, "```visual 가\n<p>A</p>\n```"), say(.me, "2"), say(.ai, "```visual 나\n<p>B</p>\n```"), say(.me, "고쳐 줘")]).map(\.text).joined(separator: "|")
+    #expect(m.contains("[그림: 가]") && !m.contains("<p>A</p>") && m.contains("<p>B</p>"))
+  }
 }

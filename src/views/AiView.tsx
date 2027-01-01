@@ -1,4 +1,4 @@
-import { ArrowUp, ChevronDown, Ellipsis, Pencil, Square, X } from 'lucide-react';
+import { ArrowUp, ChartSpline, ChevronDown, Ellipsis, Pencil, Square, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { alive, db, type Lang, type Paper, type PdfFile } from '../db';
 import { blocks, LINE_KINDS, locate, readSummary, readTurns, type Ask, type Line, type Proof, type Turn } from '../lib/ai';
@@ -7,6 +7,7 @@ import type { Sentence } from '../lib/sentences';
 import { useSync } from '../sync/sync';
 import { IconButton, Menu, useLive, useStored } from '../ui/kit';
 import { Rich } from '../ui/Rich';
+import { Visual } from './Visual';
 
 /** 근거를 누르면 PDF의 그 문장으로 간다 */
 type Go = (proofs: Proof[], lang: Lang) => void;
@@ -110,13 +111,24 @@ function LineField({ text, onDone }: { text: string; onDone: (t: string | null) 
 
 // ── 묻기 ─────────────────────────────────────────────────────
 
-const HELLO = ['이 논문이 새로 한 일은 무엇이야?', '방법을 쉽게 설명해 줘', '실험 결과에서 주의할 점은?'];
+const HELLO = ['이 논문이 새로 한 일은 무엇이야?', '방법을 그림으로 설명해 줘', '실험 결과에서 주의할 점은?'];
 
 export function AskView({ paper, files, compact, onProof, quote, setQuote }: Props & { quote: string; setQuote: (q: string) => void }) {
   const data = useLive(async () => { const r = await db.talks.get(paper.id); return { turns: readTurns(r), lang: (r?.lang as Lang | undefined) ?? 'en', ask: await db.asks.get(`${paper.id}:ask`), marks: alive(await db.marks.where('paperId').equals(paper.id).toArray()).length }; }, [paper.id], null as null | { turns: Turn[]; lang: Lang; ask?: Ask; marks: number });
   const texts = useTexts(files), gate = useGate(paper), host = useRef<HTMLDivElement>(null), [noted, setNoted] = useStored('ai-notes', false);
   const turns = data?.turns ?? [], ask = data?.ask, busy = isOpen(ask), part = busy ? (ask?.text ?? '') : '', lang = files.some((f) => f.lang === 'en') ? 'en' : 'ko';
-  useEffect(() => { const e = host.current; if (e) e.scrollTop = e.scrollHeight; }, [turns.length, part, ask?.state, data === null]);
+  useEffect(() => {
+    const e = host.current, last = turns.at(-1);
+    if (!e) return;
+    // 그림은 뜬 뒤에 커진다. 그림이 든 답은 끝이 아니라 물음부터 보이게 하고 한 번 더 맞춘다.
+    const q = last?.who === 'ai' && last.text.includes('```') ? [...e.querySelectorAll<HTMLElement>('.me')].at(-1) : null;
+    const go = () => { e.scrollTop = q ? q.offsetTop - 12 : e.scrollHeight; };
+    go();
+    if (!q) return;
+    const id = setTimeout(go, 700);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [turns.length, part, ask?.state, data === null]);
   const send = (text: string) => { void askQuestion(paper.id, text, quote, noted && !!data?.marks, lang); setQuote(''); };
   return (
     <div className="talk">
@@ -124,7 +136,7 @@ export function AskView({ paper, files, compact, onProof, quote, setQuote }: Pro
         {!turns.length && data && <><div className="hd" style={compact ? { marginTop: 0 } : undefined}><h3>AI에 묻기</h3></div>
           <p className="sec">이 논문에 대해 궁금한 것을 물어보세요. 답마다 근거가 된 쪽을 알려 줍니다. PDF에서 문장을 고르고 ‘묻기’를 누르면 그 대목에 대해 물을 수 있습니다.</p>
           {!gate && <div className="two2 wrap">{HELLO.map((q) => <button key={q} type="button" className="btn" onClick={() => send(q)}>{q}</button>)}</div>}</>}
-        {turns.map((t, i) => <TurnView key={t.id} turn={t} sign={t.by && t.by !== turns.slice(0, i).findLast((x) => x.by)?.by ? t.by : ''} lang={data!.lang} texts={texts} onProof={onProof} />)}
+        {turns.map((t, i) => <TurnView key={t.id} turn={t} sign={t.by && t.by !== turns.slice(0, i).findLast((x) => x.by)?.by ? t.by : ''} lang={data!.lang} texts={texts} onProof={onProof} onAsk={i === turns.length - 1 && !gate && !busy ? send : undefined} />)}
         {part && <div className="ans"><Reply text={part} done={false} /></div>}
         {gate ? <p className="ask"><span>{gate}</span></p> : (busy || turns.at(-1)?.who === 'me') && <Progress ask={ask} started={!!part} />}
       </div></div>
@@ -133,13 +145,15 @@ export function AskView({ paper, files, compact, onProof, quote, setQuote }: Pro
   );
 }
 
-function TurnView({ turn, sign, lang, texts, onProof }: { turn: Turn; sign: string; lang: Lang; texts: Partial<Record<Lang, Sentence[]>>; onProof: Go }) {
+/** onAsk는 마지막 답에만 준다. 그림을 부탁하거나 고쳐 달라고 할 때 쓴다. */
+function TurnView({ turn, sign, lang, texts, onProof, onAsk }: { turn: Turn; sign: string; lang: Lang; texts: Partial<Record<Lang, Sentence[]>>; onProof: Go; onAsk?: (text: string) => void }) {
   if (turn.who === 'me') return <div className="me">{turn.quote && <blockquote>{turn.quote}</blockquote>}<p>{turn.text}</p></div>;
-  return <div className="ans">{sign && <small>{sign}</small>}<Reply text={turn.text} done from={(ids) => <Sources proofs={turn.proofs.filter((p) => ids.includes(p.n))} lang={lang} texts={texts} onProof={onProof} />} />{turn.stopped && <p className="ter">답을 받다가 멈췄습니다</p>}</div>;
+  return <div className="ans">{sign && <small>{sign}</small>}<Reply text={turn.text} done from={(ids) => <Sources proofs={turn.proofs.filter((p) => ids.includes(p.n))} lang={lang} texts={texts} onProof={onProof} />} onFix={onAsk && ((e) => onAsk(`방금 그림에서 오류가 났어. 고쳐서 다시 그려 줘. 오류: ${e}`))} />
+    {onAsk && !turn.stopped && !blocks(turn.text).some((b) => b.kind === 'visual') && <button type="button" className="btn" style={{ marginTop: 12 }} onClick={() => onAsk('방금 답을 그림으로 설명해 줘')}><ChartSpline />그림으로 보기</button>}{turn.stopped && <p className="ter">답을 받다가 멈췄습니다</p>}</div>;
 }
-function Reply({ text, done, from }: { text: string; done: boolean; from?: (ids: number[]) => React.ReactNode }) {
+function Reply({ text, done, from, onFix }: { text: string; done: boolean; from?: (ids: number[]) => React.ReactNode; onFix?: (error: string) => void }) {
   const list = useMemo(() => blocks(text, done), [text, done]);
-  return <>{list.map((b, i) => (b.kind === 'code' ? <pre key={i}>{b.text}</pre> : <p key={i} className={b.kind === 'title' ? 'tt2' : b.kind === 'item' && !/^\d/.test(b.text) ? 'it' : undefined}><Rich text={b.text} open={!done && i === list.length - 1} />{from?.(b.ids)}</p>))}</>;
+  return <>{list.map((b, i) => (b.kind === 'visual' ? <Visual key={i} name={b.name!} html={b.text} open={!!b.open} done={done} onFix={onFix} /> : b.kind === 'code' ? <pre key={i}>{b.text}</pre> : <p key={i} className={b.kind === 'title' ? 'tt2' : b.kind === 'item' && !/^\d/.test(b.text) ? 'it' : undefined}><Rich text={b.text} open={!done && i === list.length - 1} />{from?.(b.ids)}</p>))}</>;
 }
 
 function Composer({ busy, quote, dropQuote, onSend, marks, noted, setNoted, onClear }: { busy: boolean; quote: string; dropQuote: () => void; onSend: (t: string) => void; marks: number; noted: boolean; setNoted: (v: boolean) => void; onClear?: () => void }) {

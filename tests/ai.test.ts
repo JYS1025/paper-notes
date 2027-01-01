@@ -2,7 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { blocks, readSummary, readTurns } from '../src/lib/ai.ts';
 import { readMath, type Node } from '../src/lib/math.ts';
+import { readFileSync } from 'node:fs';
 import { runs } from '../src/lib/rich.ts';
+import { HEAD } from '../src/lib/visual.ts';
 
 /** 읽은 글을 짧게 적는다: **굵게**, `코드`, ⟪수식⟫ */
 const show = (s: string, open = false) => runs(s, open).map((r) => { const t = r.math ? `⟪${r.text}⟫` : r.code ? `\`${r.text}\`` : r.italic ? `/${r.text}/` : r.text; return r.bold ? `<${t}>` : t; }).join('');
@@ -33,4 +35,15 @@ test('AI 기록: Mac이 적은 요약과 대화를 읽는다', () => {
   assert.deepEqual(s.parts.map((p) => p.lines.map((l) => l.text)), [['하나', '둘'], ['셋']]);
   assert.equal(readSummary({ paperId: 'p', order: null }), null); assert.equal(readSummary(undefined), null);
   assert.deepEqual(readTurns({ 'turn:b': { who: 'ai', text: '답', at: 2 }, 'turn:a': { who: 'me', text: '물음', at: 1 }, 'turn:c': null }).map((t) => t.text), ['물음', '답']);
+});
+test('AI 그림: 두 앱이 같은 틀을 쓴다', () => {
+  const swift = readFileSync(new URL('../apple/PaperKit/Sources/PaperKit/Visual.swift', import.meta.url), 'utf8');
+  assert.equal(swift.match(/static let head = #"""\n([\s\S]*?)\n"""#/)![1], HEAD);
+  assert.match(HEAD, /default-src 'none'/);
+});
+test('AI 그림: 답에서 그림을 떼어 읽는다', () => {
+  const r = '먼저 글 [[1]]\n\n```visual 흐름\n<p>a</p>\n<script>const m=[[1,2],[3]]</script>\n```\n뒤의 글 [[2]]';
+  assert.deepEqual(blocks(r), [{ kind: 'text', text: '먼저 글', ids: [1] }, { kind: 'visual', text: '<p>a</p>\n<script>const m=[[1,2],[3]]</script>', ids: [], name: '흐름', open: false }, { kind: 'text', text: '뒤의 글', ids: [2] }]);
+  assert.deepEqual(blocks('```visual\n', false), [{ kind: 'visual', text: '', ids: [], name: '그림', open: true }]);
+  assert.equal(blocks('```html 표\n<b>x</b>\n```')[0].kind, 'visual'); assert.equal(blocks('```python\nx=1\n```')[0].kind, 'code');
 });
