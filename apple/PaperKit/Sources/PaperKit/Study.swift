@@ -29,15 +29,15 @@ extension Store {
     let t = String(decoding: try JSONEncoder().encode(d), as: UTF8.self)
     try db.write { try $0.execute(sql: "insert into text values (?, ?, ?) on conflict (file) do update set version = excluded.version, data = excluded.data", arguments: [file, Document.version, t]) }
   }
-  /// 방금 넣은 PDF의 번역이나 원문으로 보이는 논문
-  public func twin(of file: PaperFile) throws -> Paper? {
+  /// 방금 넣은 PDF의 번역이나 원문으로 보이는 논문 가운데 가장 잘 맞는 것. sure면 묻지 않고 묶어도 된다.
+  public func twin(of file: PaperFile) throws -> (paper: Paper, sure: Bool)? {
     let lib = try library(); guard let pdf = PDFDocument(url: url(of: file)) else { return nil }
-    let mine = try text(of: file, pdf)
+    let mine = try text(of: file, pdf); var best: (paper: Paper, like: Likeness)?
     for f in lib.files where f.lang != file.lang && f.paperId != file.paperId && has(f) {
       guard let p = lib.papers.first(where: { $0.id == f.paperId }), p.langs.count == 1, let other = PDFDocument(url: url(of: f)) else { continue }
-      if samePaper(mine, try text(of: f, other)) { return p }
+      let l = likeness(mine, try text(of: f, other)); if l.isSame, l.score > best?.like.score ?? 0 { best = (p, l) }
     }
-    return nil
+    return best.map { ($0.paper, $0.like.isSure) }
   }
 
   // MARK: 원문과 번역 묶기

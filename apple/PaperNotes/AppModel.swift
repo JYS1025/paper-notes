@@ -180,7 +180,7 @@ struct Toast: Identifiable { let id = UUID(); var text: String, undo: (@MainActo
     guard !pdfs.isEmpty else { notice = "PDF 파일을 넣어 주세요."; return }
     adding += pdfs.count
     Task { [store] in
-      var failed: [String] = [], known = 0, last: String?, present: Lang?, target = paper
+      var failed: [String] = [], known = 0, joined = 0, last: String?, present: Lang?, target = paper
       for u in pdfs {
         let r = await Task.detached { () -> Result<AddResult, Error> in
           let scoped = u.startAccessingSecurityScopedResource(); defer { if scoped { u.stopAccessingSecurityScopedResource() } }
@@ -188,10 +188,12 @@ struct Toast: Identifiable { let id = UUID(); var text: String, undo: (@MainActo
         }.value
         adding -= 1
         switch r { 
-        case .success(.added(let p, let twin)):
+        case .success(.added(let p, let twin, let sure)):
           last = p; target = target ?? p
-          // 짝 파일을 함께 넣었으면 번역본이 틀림없다
-          if let twin { if json != nil { bundle(p, twin.id, undo: nil); target = twin.id } else { twins.append((p, twin)) } }
+          // 확실한 짝은 바로 묶고 되돌릴 수 있게 알린다. 애매하면 묻는다.
+          if let twin {
+            if sure || json != nil { if let into = bundle(p, twin.id, undo: libraryUndo) { joined += 1; last = into; if target == p { target = into } } } else { twins.append((p, twin)) }
+          }
         case .success(.duplicate(let p)): last = p; target = target ?? p; known += 1
         case .failure(AddError.present(let l)): present = l
         case .failure: failed.append(u.lastPathComponent) }
@@ -200,6 +202,7 @@ struct Toast: Identifiable { let id = UUID(); var text: String, undo: (@MainActo
       if let present { notice = present == .ko ? "이 논문에는 번역 PDF가 이미 있습니다. 넣으려는 PDF가 원문인지 확인해 주세요." : "이 논문에는 원문 PDF가 이미 있습니다. 넣으려는 PDF가 번역본인지 확인해 주세요." }
       if !failed.isEmpty { notice = "‘\(failed.joined(separator: "’, ‘"))’을 열지 못했습니다. PDF 파일인지, 암호가 걸려 있는지 확인해 주세요." }
       else if known > 0 && !open { notice = pdfs.count == 1 ? "이미 라이브러리에 있는 PDF입니다." : "\(known)개는 이미 라이브러리에 있어서 넣지 않았습니다." }
+      if joined > 1 { toast = Toast(text: "원문과 번역 \(joined)쌍을 묶었습니다. ⌘Z로 하나씩 되돌릴 수 있습니다.") }
       if open, let last { self.open(last) }
     }
   }
@@ -215,15 +218,20 @@ struct Toast: Identifiable { let id = UUID(); var text: String, undo: (@MainActo
     case .failure: "짝 파일을 읽지 못했습니다. pairs.json의 형식을 확인해 주세요."
     }
   }
-  /// 두 논문을 한 편으로 묶는다. 원문 쪽 논문이 남는다.
-  func bundle(_ a: String, _ b: String, undo: UndoManager?) {
+  /// 두 논문을 한 편으로 묶는다. 원문 쪽 논문이 남고, 그 번호를 돌려준다.
+  @discardableResult func bundle(_ a: String, _ b: String, undo: UndoManager?) -> String? {
     let into = files(of: a).contains { $0.lang == .en } ? a : b, from = into == a ? b : a
     do {
       let u = try store.bundle(from, into: into); swapTab(from, into)
       // 묶으면서 보던 탭이 바뀌었으면 바뀐 탭에 되돌리기를 남긴다
       let undo = undo == nil || undo === libraryUndo ? undo : self.undo; nonisolated(unsafe) let again = undo
-      undo?.registerUndo(withTarget: self) { m in MainActor.assumeIsolated { m.attempt { try m.store.undo(u) }; again?.registerUndo(withTarget: m) { m in MainActor.assumeIsolated { m.bundle(from, into, undo: again) } } } }; undo?.setActionName("원문과 번역 묶기"); toast = Toast(text: "한 논문으로 묶었습니다.")
+      undo?.registerUndo(withTarget: self) { m in MainActor.assumeIsolated { m.attempt { try m.store.undo(u) }; again?.registerUndo(withTarget: m) { m in MainActor.assumeIsolated { m.bundle(from, into, undo: again) } } } }; undo?.setActionName("원문과 번역 묶기")
+      toast = Toast(text: "‘\(paper(into)?.title ?? "")’의 원문과 번역을 묶었습니다.") { [self] in
+        toast = nil; if let undo, undo.undoActionName == "원문과 번역 묶기" { undo.undo() } else { attempt { try store.undo(u) } }
+      }
+      return into
     } catch Store.BundleError.kept { notice = "한 편만 ‘이 기기에만 보관’으로 되어 있어 묶지 않았습니다. 두 편의 설정을 같게 맞춘 뒤 다시 묶어 주세요." } catch { notice = "묶지 못했습니다. 원문 PDF와 번역 PDF가 하나씩 있는지 확인해 주세요." }
+    return nil
   }
   func separate(_ paper: String, undo: UndoManager?) {
     attempt {

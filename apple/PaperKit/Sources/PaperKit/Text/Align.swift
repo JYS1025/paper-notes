@@ -119,11 +119,22 @@ public func counterpart(_ pairs: [Pair], _ lang: Lang, _ n: Int) -> (ids: [Int],
 
 private let arxivNo = Rx(#"arXiv:\s*([0-9]{4}\.[0-9]{4,5})"#, i: true), headNo = Rx(#"^(?:[0-9]{1,2}|[A-Z])(?:\.[0-9]{1,2}){0,3}(?=\.?\s)"#)
 func arxivID(_ text: String) -> String? { arxivNo.first(text)?[1] }
-/// 같은 논문의 번역본인지 본다. arXiv 번호가 같거나, 절 번호와 숫자·약어가 많이 겹치면 후보로 올린다.
-func samePaper(_ a: Document, _ b: Document) -> Bool {
-  if let x = a.arxiv, let y = b.arxiv { return x == y }
-  func overlap(_ a: Set<String>, _ b: Set<String>) -> Double { Double(a.intersection(b).count) / Double(max(1, min(a.count, b.count))) }
-  func heads(_ d: Document) -> Set<String> { Set(Set(d.sentences.map(\.section)).compactMap { headNo.first($0)?[0] }) }
-  let aa = a.sentences.reduce(into: Set<String>()) { $0.formUnion(anchors($1.text)) }, bb = b.sentences.reduce(into: Set<String>()) { $0.formUnion(anchors($1.text)) }, ha = heads(a), hb = heads(b)
-  return min(aa.count, bb.count) >= 6 && overlap(aa, bb) > 0.6 && (min(ha.count, hb.count) < 2 || overlap(ha, hb) > 0.6)
+/// 두 글이 한 논문의 원문과 번역일 가능성. 번역해도 그대로 남는 숫자, 약어, 이름이 서로의 글에 얼마나 있는지를 양쪽에서 잰다.
+/// 한쪽만 재면 짧은 글이 그것을 다룬 긴 논문에 통째로 들어맞는다. 웹 앱의 src/lib/align.ts와 같은 규칙이다.
+public struct Likeness: Sendable, Equatable {
+  /// 덜 겹치는 쪽과 더 겹치는 쪽
+  public var low: Double, high: Double, /** arXiv 번호가 같은지 */ sameNumber = false
+  /// 같은 논문으로 보이는지. 일부만 번역한 글도 잡으려고 덜 겹치는 쪽은 낮게 둔다.
+  public var isSame: Bool { (high >= 0.7 && low >= 0.3) || (sameNumber && high >= 0.5 && low >= 0.2) }
+  /// 묻지 않고 묶어도 될 만큼 확실한지
+  public var isSure: Bool { high >= 0.8 && low >= 0.55 }
+  public var score: Double { low + high + (sameNumber ? 0.1 : 0) }
+}
+func likeness(_ a: Document, _ b: Document) -> Likeness {
+  func clues(_ d: Document, _ keep: (Sentence) -> Bool) -> Set<String> { d.sentences.reduce(into: []) { if keep($1) { $0.formUnion(anchors($1.text)) } } }
+  // 번역본은 참고문헌을 빼기도 하므로, 찾을 때는 본문의 것만 찾는다
+  let x = clues(a) { $0.aside != .ref }, y = clues(b) { $0.aside != .ref }; if min(x.count, y.count) < 6 { return Likeness(low: 0, high: 0) }
+  let p = Double(x.intersection(clues(b) { _ in true }).count) / Double(x.count), q = Double(y.intersection(clues(a) { _ in true }).count) / Double(y.count)
+  // 번호는 거들기만 한다. 번역본에는 표지의 번호가 없어서 글 속에서 인용한 남의 번호가 잡힐 때가 많다.
+  return Likeness(low: min(p, q), high: max(p, q), sameNumber: a.arxiv != nil && a.arxiv == b.arxiv)
 }

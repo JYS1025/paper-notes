@@ -19,7 +19,10 @@ export async function addFiles(files: File[], options: { folderId?: string; pape
       const r = await addPdf(f, options);
       target = r.twin?.id ?? r.paper.id;
       if (r.duplicate) toast({ text: '이미 라이브러리에 있는 PDF입니다.', action: { name: '열기', run: () => go({ view: 'paper', id: r.paper.id, tab: 'read', both: false }) } });
-      else if (r.twin) { if (json) { await mergeInto(r.paper.id, r.twin.id); } else onTwin(r); }
+      else if (r.twin) {
+        // 확실한 짝은 바로 묶고 되돌릴 수 있게 알린다. 애매하면 묻는다.
+        if (json || r.sure) { const undo = await mergeInto(r.paper.id, r.twin.id); toast({ text: `‘${r.twin.title}’의 원문과 번역을 묶었습니다.`, action: { name: '되돌리기', run: () => void undo() } }); } else onTwin(r);
+      }
     } catch (e) { console.error(e); toast({ text: `‘${f.name}’을 열지 못했습니다. PDF 파일인지, 암호가 걸려 있는지 확인해 주세요.` }); }
   }
   if (json && target) {

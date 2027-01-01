@@ -3,7 +3,7 @@ import GRDB
 import PDFKit
 
 /// twin은 새로 넣은 PDF의 원문이나 번역으로 보이는 논문이다
-public enum AddResult: Sendable, Equatable { case added(paper: String, twin: Paper?), duplicate(paper: String) }
+public enum AddResult: Sendable, Equatable { case added(paper: String, twin: Paper?, sure: Bool), duplicate(paper: String) }
 public enum AddError: Error { case unreadable, locked, /** 이 논문에 같은 언어의 PDF가 이미 있다 */ present(Lang) }
 
 /// 새로 넣는 PDF에서 읽은 것
@@ -62,6 +62,6 @@ extension Store {
     }
     try save(read.document, for: file)
     let twin = paper == nil ? try self.library().files.first { $0.id == file }.flatMap { try self.twin(of: $0) } : nil
-    return .added(paper: id, twin: twin)
+    return .added(paper: id, twin: twin?.paper, sure: twin?.sure ?? false)
   }
 }

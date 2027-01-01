@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { splitDocument, isHeading, sentencesIn } from '../src/lib/sentences.ts';
-import { align, anchors, pairsFromFile, counterpart } from '../src/lib/align.ts';
+import { align, anchors, likeness, pairsFromFile, counterpart } from '../src/lib/align.ts';
 import { kindFromColor } from '../src/lib/kinds.ts';
 
 const EN = `4.1 Low-rank update matrices
@@ -140,4 +140,20 @@ test('저자 줄 뒤에 오는 초록도 제목으로 본다', () => {
 test('한국어 단어가 줄 끝에서 갈라져도 같은 논문의 낱말로 잇는다', () => {
   const s = splitDocument(['모든 가중\n치를 갱신해야 한다. 우리는 원래 가중치를 고정하고 작\n은 변화량만 학습하는 방법을 쓴다. 이 변화\n량은 여러 후속\n작업에 쓰며, 원래 가중치에 더한다. 지연이\n늘지 않는다.']);
   assert.deepEqual(s.map((x) => x.text), ['모든 가중치를 갱신해야 한다.', '우리는 원래 가중치를 고정하고 작은 변화량만 학습하는 방법을 쓴다.', '이 변화량은 여러 후속 작업에 쓰며, 원래 가중치에 더한다.', '지연이 늘지 않는다.']);
+});
+
+/** 숫자와 이름이 든 문장들. 번역은 말만 바꾸고 숫자와 이름은 그대로 둔다. */
+const body = (from: number, to: number, ko = false, seed = 'Net') => Array.from({ length: to - from }, (_, i) => ({ text: ko ? `${seed}${from + i}은 ${(from + i) * 7}에서 ${from + i}.5%를 얻는다.` : `${seed}${from + i} reaches ${from + i}.5% on ${(from + i) * 7}.` }));
+test('번역본이 남의 arXiv 번호를 인용해도 원문을 알아본다', () => {
+  const en = [{ text: 'arXiv:2502.02732v3' }, ...body(0, 60)], ko = [...body(0, 60, true), { text: '참고문헌 arXiv:2407.21783' }], l = likeness(ko, en);
+  assert.ok(l.same && l.sure);
+});
+test('일부만 번역한 글은 묻고, 다른 논문은 묶지 않는다', () => {
+  const half = likeness(body(0, 26, true), body(0, 60)); assert.ok(half.same && !half.sure);
+  assert.equal(likeness(body(0, 60, true), body(0, 60, false, 'Other').map((s, i) => ({ text: s.text.replaceAll(String(i * 7), String(i * 11 + 1000)).replace(`${i}.5%`, `${i}.25%`) }))).same, false);
+  // 짧은 글이 그것을 다룬 긴 논문에 모두 들어 있어도 같은 논문이 아니다
+  assert.equal(likeness(body(0, 8, true), body(0, 200)).same, false); assert.equal(likeness(body(0, 1), body(0, 1)).same, false);
+});
+test('번역본에 참고문헌이 없어도 알아보고, 더 잘 맞는 쪽의 점수가 높다', () => {
+  const refs = body(500, 700).map((s) => ({ ...s, aside: 'ref' })), full = likeness(body(0, 60, true), [...body(0, 60), ...refs]); assert.ok(full.sure); assert.ok(full.score > likeness(body(0, 60, true), body(0, 45)).score);
 });

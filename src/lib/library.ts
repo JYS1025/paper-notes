@@ -1,7 +1,7 @@
 import { alive, db, sha256, uid, type Lang, type Paper, type PdfFile } from '../db';
 import { readPages } from '../pdf/engine';
-import { align, anchors, norm, pairsFromFile, type PairFile } from './align';
-import { pieces, readDocument, sentencesIn, TEXT_VERSION, type Sentence } from './sentences';
+import { align, likeness, norm, pairsFromFile, type PairFile } from './align';
+import { pieces, readDocument, sentencesIn, TEXT_VERSION } from './sentences';
 import { recase } from './text';
 
 const hangul = (t: string) => (t.match(/[가-힣]/g)?.length ?? 0) / Math.max(1, t.replace(/\s/g, '').length);
@@ -17,20 +17,7 @@ export function guessTitle(meta: string | null, seen: string, first: string, fil
   return (lines[0] && lines[0].length < 160 ? lines[0] : null) ?? fileName.replace(/\.pdf$/i, '');
 }
 
-const headings = (s: Sentence[]) => new Set(s.map((x) => x.section.match(/^(?:\d{1,2}|[A-Z])(?:\.\d{1,2}){0,3}(?=\.?\s)/)?.[0]).filter(Boolean) as string[]);
-const overlap = (a: Set<string>, b: Set<string>) => { let n = 0; for (const x of a) if (b.has(x)) n++; return n / Math.max(1, Math.min(a.size, b.size)); };
-
-/** 같은 논문의 번역본인지 본다. arXiv 번호가 같거나, 절 번호와 숫자·약어가 많이 겹치면 후보로 올린다. */
-export function samePaper(a: { text: string; sentences: Sentence[] }, b: { text: string; sentences: Sentence[] }): boolean {
-  const x = arxivId(a.text), y = arxivId(b.text);
-  if (x && y) return x === y;
-  const ha = headings(a.sentences), hb = headings(b.sentences);
-  const aa = anchors(a.text), bb = anchors(b.text);
-  if (Math.min(aa.size, bb.size) < 6) return false;
-  return overlap(aa, bb) > 0.6 && (Math.min(ha.size, hb.size) < 2 || overlap(ha, hb) > 0.6);
-}
-
-export type AddResult = { paper: Paper; file: PdfFile; duplicate: boolean; twin: Paper | null };
+export type AddResult = { paper: Paper; file: PdfFile; duplicate: boolean; twin: Paper | null; /** 묻지 않고 묶어도 될 만큼 확실한지 */ sure: boolean };
 
 export async function addPdf(source: File, options: { folderId?: string; paperId?: string } = {}): Promise<AddResult> {
   const bytes = await source.arrayBuffer();
@@ -38,20 +25,21 @@ export async function addPdf(source: File, options: { folderId?: string; paperId
   const same = alive(await db.files.where('sha256').equals(hash).toArray())[0];
   if (same) {
     const paper = await db.papers.get(same.paperId);
-    if (paper && !paper.deletedAt) return { paper, file: same, duplicate: true, twin: null };
+    if (paper && !paper.deletedAt) return { paper, file: same, duplicate: true, twin: null, sure: false };
   }
   const read = await readPages(bytes);
   const text = read.pages.map((p) => p.text).join('\n'), { sentences, sections, title: seen } = readDocument(read.pages), lang = guessLang(text), now = Date.now();
 
   let paper = options.paperId ? await db.papers.get(options.paperId) : undefined;
-  let twin: Paper | null = null;
+  let twin: Paper | null = null, sure = false, best = 0;
   if (!paper) {
     for (const f of alive(await db.files.toArray())) {
       if (f.lang === lang) continue;
       const p = await db.papers.get(f.paperId), t = await db.texts.get(f.id);
       if (!p || p.deletedAt || !t || alive(await db.files.where('paperId').equals(p.id).toArray()).some((x) => x.lang === lang)) continue;
-      const head = t.sentences.map((s) => s.text).join('\n');
-      if (samePaper({ text, sentences }, { text: head, sentences: t.sentences })) { twin = p; break; }
+      // 비슷한 논문이 여럿이면 가장 잘 맞는 것을 고른다
+      const no = arxivId(text), l = likeness(sentences, t.sentences, !!no && no === arxivId(t.sentences.map((s) => s.text).join('\n')));
+      if (l.same && l.score > best) { twin = p; sure = l.sure; best = l.score; }
     }
     paper = {
       id: uid(), title: recase(guessTitle(read.title, seen, read.pages[0]?.text ?? '', source.name), text), authors: read.author ?? '', year: '', status: 'todo',
@@ -63,12 +51,13 @@ export async function addPdf(source: File, options: { folderId?: string; paperId
     await db.papers.put(paper!); await db.files.put(file); await db.bytes.put({ id: file.id, bytes }); await db.texts.put({ id: file.id, paperId: paper!.id, sentences, sections, v: TEXT_VERSION });
   });
   if (options.paperId) await makePairs(paper.id);
-  return { paper, file, duplicate: false, twin };
+  return { paper, file, duplicate: false, twin, sure };
 }
 
-/** 따로 들어온 번역본을 원래 논문에 합친다. */
-export async function mergeInto(fromId: string, intoId: string) {
-  const now = Date.now();
+/** 따로 들어온 번역본을 원래 논문에 합친다. 돌려주는 일을 하면 다시 나뉜다. */
+export async function mergeInto(fromId: string, intoId: string): Promise<() => Promise<void>> {
+  const now = Date.now(), own = async (t: typeof db.files | typeof db.texts | typeof db.marks) => (await t.where('paperId').equals(fromId).primaryKeys()) as string[];
+  const moved = { files: await own(db.files), texts: await own(db.texts), marks: await own(db.marks) };
   await db.transaction('rw', [db.papers, db.files, db.texts, db.marks], async () => {
     await db.files.where('paperId').equals(fromId).modify({ paperId: intoId, updatedAt: now });
     await db.texts.where('paperId').equals(fromId).modify({ paperId: intoId });
@@ -76,6 +65,16 @@ export async function mergeInto(fromId: string, intoId: string) {
     await db.papers.update(fromId, { deletedAt: now, updatedAt: now });
   });
   await makePairs(intoId);
+  return async () => {
+    const t = Date.now();
+    await db.transaction('rw', [db.papers, db.files, db.texts, db.marks, db.pairs], async () => {
+      for (const id of moved.files) await db.files.update(id, { paperId: fromId, updatedAt: t });
+      for (const id of moved.texts) await db.texts.update(id, { paperId: fromId });
+      for (const id of moved.marks) await db.marks.update(id, { paperId: fromId, updatedAt: t });
+      await db.papers.update(fromId, { deletedAt: undefined, updatedAt: t });
+      await db.pairs.delete(intoId);
+    });
+  };
 }
 
 /** 묶음을 푼다. 번역본은 새 논문이 되고, 표시는 직접 칠한 PDF 쪽에 남는다. */

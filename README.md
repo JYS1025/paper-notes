@@ -14,7 +14,7 @@ The interface is in Korean.
 
 - **Reading and marking.** Four highlighter types (key point, method, result, question), underlines, memos, table of contents, and full-text search. Click a citation to see the reference, then go back to where you were reading.
 - **Notes.** View your highlights in paper order or grouped by type. Click a sentence in the note to jump to it in the PDF.
-- **Original and translation.** Bundle an English PDF with its Korean translation and read them side by side. A highlight in one also appears faintly on the matching sentence in the other.
+- **Original and translation.** Add an English PDF and its Korean translation in any order: the app recognizes the pair and bundles them, with an undo. Then read them side by side. A highlight in one also appears faintly on the matching sentence in the other.
 - **Links.** Connect papers by how they relate (extends, disagrees, cites, and so on), record why, and see them as a graph.
 - **AI summary (Mac app).** Turn a paper into a Korean summary document with your own ChatGPT plan or with Claude Code, including the implementation details worth reusing. Each line links to the sentences it is based on, and you can edit, add, move or delete lines. LaTeX formulas are rendered. If you let it read your memos, it answers your marked questions or develops them into research questions.
 - **Ask about a paper (Mac app).** Chat about the open paper in the side panel, or select a passage and ask about it. Answers link to the sentences they come from.

@@ -244,6 +244,14 @@ import PDFKit
       guard let p = find(a[1]), let r = Desk.open[p.id]?.active, let doc = r.view.document else { return "안 열림" }; var made = 0; let want = Int(a[2])!
       for n in 0..<doc.pageCount { for y in stride(from: 640.0, to: 120, by: -90) where made < want { if let page = doc.page(at: n), let s = page.selectionForLine(at: CGPoint(x: 250, y: y)), (s.string ?? "").count > 30 { r.view.setCurrentSelection(s, animate: false); r.settle(); r.paint(Pen.highlights[made % Pen.highlights.count]); made += 1; try? await Task.sleep(for: .milliseconds(25)) } } }
       return "\(made)"
+    case "wheel": // 창의 한 자리에서 굴린다. 그래프처럼 신호를 가로채는 곳까지 거친다.
+      guard let w = window("창") else { return "창 없음" }; let at = w.convertPoint(toScreen: CGPoint(x: Double(a[1])!, y: w.frame.height - Double(a[2])!)), top = NSScreen.screens[0].frame.height; var seen = "창 모름"
+      for _ in 0..<Int(a[3])! {
+        let e = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -30, wheel2: 0, wheel3: 0)!; e.location = CGPoint(x: at.x, y: top - at.y); e.setIntegerValueField(.scrollWheelEventIsContinuous, value: 1)
+        for f in [CGEventField.mouseEventWindowUnderMousePointer, .mouseEventWindowUnderMousePointerThatCanHandleThisEvent, CGEventField(rawValue: 51)!] { e.setIntegerValueField(f, value: Int64(w.windowNumber)) }
+        if let n = NSEvent(cgEvent: e) { Wheel.at = CGPoint(x: Double(a[1])!, y: w.frame.height - Double(a[2])!); object_setClass(n, Wheel.self); seen = n.window === w ? "창 맞음 \(Int(n.locationInWindow.x)),\(Int(n.locationInWindow.y))" : "창 모름 \(n.windowNumber)"; NSApp.sendEvent(n) }; try? await Task.sleep(for: .milliseconds(12))
+      }
+      try? await Task.sleep(for: .milliseconds(200)); return "\(seen) 그래프 \(Int(m.graph.offset.width)),\(Int(m.graph.offset.height)) 논문 \(m.desk?.active.map { r in "\(r.page + 1)쪽 \(Int(r.view.documentView?.enclosingScrollView?.contentView.bounds.minY ?? 0))" } ?? "-")"
     case "blink": // 오른쪽 판에서 작은 것 하나(메모 보내기의 체크 표시)가 바뀔 때 드는 시간을 잰다
       guard let w = window(a[1]) else { return "창 없음" }; let clock = ContinuousClock(), was = m.ai.sendsNotes; var took: [Double] = []
       for k in 0..<Int(a[2])! { try? await Task.sleep(for: .milliseconds(20)); let t = clock.now; m.ai.sendsNotes = k % 2 == 0; await Task.yield(); w.updateConstraintsIfNeeded(); w.layoutIfNeeded(); w.displayIfNeeded(); CATransaction.flush(); took.append((clock.now - t) / .milliseconds(1)) }
@@ -270,6 +278,7 @@ import PDFKit
     case "extra": return NSApp.windows.filter { $0.isVisible && $0.title.isEmpty }.map { "\(type(of: $0)) \($0.frame) 자식 \($0.parent != nil)" }.joined(separator: "; ")
     case "frame": return NSApp.windows.first { $0.isVisible }.map { "\($0.frame)" } ?? "없음"
     case "toast": return m.toast?.text ?? "없음"
+    case "toastundo": guard let u = m.toast?.undo else { return "되돌리기 없음" }; u(); try? await Task.sleep(for: .milliseconds(300)); return "ok"
     case "select": m.selection = Set(a.dropFirst().compactMap { find($0)?.id }); try? await Task.sleep(for: .milliseconds(400)); return "\(m.selection.count)"
     case "tool": guard let d = m.desk else { return "없음" }; d.tool = a[1] == "select" ? .select : a[1] == "note" ? .note : .pen(Pen(rawValue: a[1])!); try? await Task.sleep(for: .milliseconds(300)); return "\(d.tool)"
     case "id": return window(a[1]).map { "\($0.windowNumber)" } ?? "없음"
@@ -296,5 +305,7 @@ import PDFKit
     return nil
   }
 }
+/// 굴린 자리를 정해 줄 수 있는 스크롤 신호
+private final class Wheel: NSEvent { nonisolated(unsafe) static var at = CGPoint.zero; override var locationInWindow: NSPoint { Self.at } }
 private extension Array { subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil } }
 #endif

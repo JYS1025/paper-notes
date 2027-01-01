@@ -11,6 +11,21 @@ export function anchors(text: string): Set<string> {
   return new Set(found.map((t) => t.toLowerCase().replace(/,/g, '')));
 }
 
+const clues = (s: { text: string; aside?: string }[], body: boolean) => anchors(s.filter((x) => !body || x.aside !== 'ref').map((x) => x.text).join('\n'));
+/**
+ * 두 글이 한 논문의 원문과 번역일 가능성. 번역해도 그대로 남는 숫자, 약어, 이름이 서로의 글에 얼마나 있는지를 양쪽에서 잰다.
+ * 한쪽만 재면 짧은 글이 그것을 다룬 긴 논문에 통째로 들어맞는다. Mac 앱의 Align.swift와 같은 규칙이다.
+ */
+export function likeness(a: { text: string; aside?: string }[], b: { text: string; aside?: string }[], sameNumber = false): { same: boolean; sure: boolean; score: number } {
+  // 번역본은 참고문헌을 빼기도 하므로, 찾을 때는 본문의 것만 찾는다
+  const x = clues(a, true), y = clues(b, true);
+  if (Math.min(x.size, y.size) < 6) return { same: false, sure: false, score: 0 };
+  const part = (own: Set<string>, all: Set<string>) => { let n = 0; for (const k of own) if (all.has(k)) n++; return n / own.size; };
+  const p = part(x, clues(b, false)), q = part(y, clues(a, false)), low = Math.min(p, q), high = Math.max(p, q);
+  // 번호는 거들기만 한다. 번역본에는 표지의 번호가 없어서 글 속에서 인용한 남의 번호가 잡힐 때가 많다.
+  return { same: (high >= 0.7 && low >= 0.3) || (sameNumber && high >= 0.5 && low >= 0.2), sure: high >= 0.8 && low >= 0.55, score: low + high + (sameNumber ? 0.1 : 0) };
+}
+
 const sectionNo = (s: string) => s.match(/^(?:[IVX]{1,5}(?=\.\s)|(?:\d{1,2}|[A-Z])(?:\.\d{1,2}){0,3})(?![A-Za-z])/)?.[0] ?? '';
 /** 그림과 표의 번호: "Figure 3"과 "그림 3"을 같게 본다 */
 const label = (s: string) => { const m = s.match(/^(fig\w*\.?|table|algorithm|그림|표|알고리즘)\s*([A-Z]?\.?[\dIVX]+)/i); return m ? (/^(fig|그)/i.test(m[1]) ? 'f' : /^(t|표)/i.test(m[1]) ? 't' : 'a') + m[2] : ''; };
