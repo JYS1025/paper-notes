@@ -66,7 +66,7 @@ extension Store {
     }.sorted { ($0.page, $0.bounds.minY, $0.bounds.minX) < ($1.page, $1.bounds.minY, $1.bounds.minX) }
   }
   public func marks(file: String) throws -> [Mark] { try db.read { try Self.marks($0, file: file) } }
-  public func observeMarks(file: String) -> AsyncValueObservation<[Mark]> { ValueObservation.tracking { try Self.marks($0, file: file) }.removeDuplicates().values(in: db) }
+  public func observeMarks(file: String) -> AsyncValueObservation<[Mark]> { ValueObservation.tracking(regions: Self.watched) { try Self.marks($0, file: file) }.removeDuplicates().values(in: db) }
   /// 쪽마다의 PDF 객체 번호. 읽지 못하는 파일이면 nil
   public func pageObjects(of file: PaperFile) -> [Int]? { (try? Data(contentsOf: url(of: file))).flatMap { PageObjects.numbers($0, count: file.pages) } }
 

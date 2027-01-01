@@ -148,7 +148,7 @@ extension Store {
   func release(_ forgotten: [Change]) throws { try db.write { db in for c in forgotten { try db.execute(sql: "update record set base = null where kind = ? and id = ?", arguments: [c.kind.rawValue, c.id]) } } }
 }
 extension DatabaseRegionObservation {
-  func values(in db: DatabaseQueue) -> AsyncThrowingStream<Void, Error> {
+  func values(in db: any DatabaseWriter) -> AsyncThrowingStream<Void, Error> {
     AsyncThrowingStream { c in
       let k = start(in: db) { c.finish(throwing: $0) } onChange: { _ in c.yield() }
       c.onTermination = { _ in k.cancel() }

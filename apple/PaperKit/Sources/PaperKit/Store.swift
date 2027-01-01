@@ -3,13 +3,14 @@ import GRDB
 
 /// 이 기기의 자료. 기록마다 지금 값(data)과 서버와 마지막으로 맞춘 값(base)을 두고, 둘이 다르면 보낼 것이 있다는 뜻이다.
 public final class Store: Sendable {
-  public let db: DatabaseQueue, folder: URL
+  /// 읽기와 쓰기가 서로 기다리지 않는다. 쓰기를 기다리는 동안 화면이 멈추지 않게 하려는 것이다.
+  public let db: DatabasePool, folder: URL
   public var pdfs: URL { folder.appending(path: "pdf", directoryHint: .isDirectory) }
 
   public init(folder: URL) throws {
     self.folder = folder
     try FileManager.default.createDirectory(at: folder.appending(path: "pdf"), withIntermediateDirectories: true)
-    db = try DatabaseQueue(path: folder.appending(path: "library.sqlite").path)
+    db = try DatabasePool(path: folder.appending(path: "library.sqlite").path)
     var m = DatabaseMigrator()
     m.registerMigration("1") { db in
       // without rowid로 만들면 SQLite가 변경을 알리지 않아 화면이 바뀌지 않는다
@@ -57,8 +58,10 @@ public final class Store: Sendable {
     }
     return out
   }
+  /// 지켜볼 표를 미리 정해 둔다. 그래야 바뀐 값을 다시 읽는 일이 저장을 붙잡지 않는다. 그러지 않으면 메모 하나를 저장할 때마다 화면이 열어 둔 탭이 모두 다시 읽기를 기다린다.
+  static let watched: [any DatabaseRegionConvertible] = [Table("record"), Table("kept")]
   /// 자료가 바뀔 때마다 새 목록을 준다.
-  public func observe() -> AsyncValueObservation<Library> { ValueObservation.tracking { try Self.library($0) }.removeDuplicates().values(in: db) }
+  public func observe() -> AsyncValueObservation<Library> { ValueObservation.tracking(regions: Self.watched) { try Self.library($0) }.removeDuplicates().values(in: db) }
   /// 메모나 칠한 문장에 이 말이 든 논문들
   public func papersMentioning(_ text: String) throws -> Set<String> {
     let like = "%" + text.replacing("\\", with: "\\\\").replacing("%", with: "\\%").replacing("_", with: "\\_") + "%"

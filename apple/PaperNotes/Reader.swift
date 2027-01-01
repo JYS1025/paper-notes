@@ -65,6 +65,8 @@ enum Palette: Equatable { case selection(CGRect), mark(String, CGRect, memo: Boo
   @ObservationIgnored private var finding: Task<Void, Never>?
   @ObservationIgnored private var texts: Task<[String], Never>?
   @ObservationIgnored private var mirrors: [(id: String, note: PDFAnnotation)] = []
+  private struct Faint: Equatable { var color: String, boxes: [Box] }
+  @ObservationIgnored private var faint: [String: Faint] = [:]
   @ObservationIgnored private var flashes: [PDFAnnotation] = []
 
   init(file: PaperFile, editor: Editor) { (self.file, self.editor, store) = (file, editor, editor.store) }
@@ -192,8 +194,12 @@ enum Palette: Equatable { case selection(CGRect), mark(String, CGRect, memo: Boo
   }
   /// 다른 언어 PDF에 칠한 문장을 이쪽의 같은 문장에 옅게 보여 준다.
   func mirror(_ list: [(id: String, color: String, boxes: [Box])]) {
-    mirrors.forEach { $0.note.page?.removeAnnotation($0.note) }
-    mirrors = list.flatMap { m in notes(m.boxes, NSColor(hex: m.color, alpha: 0.55)).map { (m.id, $0) } }
+    guard view.document != nil else { return }
+    let now = Dictionary(list.map { ($0.id, Faint(color: $0.color, boxes: $0.boxes)) }) { a, _ in a }
+    // 그대로인 것은 두어, 쪽을 괜히 다시 그리지 않는다
+    mirrors.removeAll { m in if now[m.id] == faint[m.id] { return false }; m.note.page?.removeAnnotation(m.note); return true }
+    for m in list where faint[m.id] != now[m.id] { mirrors += notes(m.boxes, NSColor(hex: m.color, alpha: 0.55)).map { (m.id, $0) } }
+    faint = now
   }
   #if DEBUG
   var flashing: Int { flashes.count }
@@ -226,10 +232,12 @@ enum Palette: Equatable { case selection(CGRect), mark(String, CGRect, memo: Boo
   private func out(_ r: CGRect, _ p: PDFPage) -> CGRect { Mark.out(r, p) }
   private func into(_ r: CGRect, _ p: PDFPage) -> CGRect { let b = p.bounds(for: .cropBox); return CGRect(x: r.minX - b.minX, y: b.maxY - r.maxY, width: r.width, height: r.height) }
 
+  /// PDF 위의 모양이 같은지. 메모의 글은 PDF에 보이지 않으므로, 그것만 바뀌면 쪽을 다시 그리지 않는다. 그림이 많은 쪽은 다시 그리는 데 오래 걸린다.
+  private func looks(_ a: Mark, like b: Mark) -> Bool { a.page == b.page && a.shape == b.shape && a.color == b.color && a.width == b.width && a.rects == b.rects && a.strokes == b.strokes && (a.shape != .text || a.memo.isEmpty == b.memo.isEmpty) }
   /// 화면에만 그린다. PDF 파일은 바꾸지 않는다.
   private func draw(_ list: [Mark]) {
     let now = Dictionary(uniqueKeysWithValues: list.map { ($0.id, $0) })
-    for (id, d) in drawn where now[id] != d.mark { d.note.page?.removeAnnotation(d.note); drawn[id] = nil }
+    for (id, d) in drawn { if let m = now[id], looks(m, like: d.mark) { drawn[id]?.mark = m } else { d.note.page?.removeAnnotation(d.note); drawn[id] = nil } }
     for m in list where drawn[m.id] == nil { if let p = view.document?.page(at: m.page), let a = m.shape == .text ? Pin(m, on: p) : m.annotation(on: p) { p.addAnnotation(a); drawn[m.id] = (m, a) } }
     marks = list
     if case .mark(let id, _, _) = palette, now[id] == nil { palette = nil } else { follow() }

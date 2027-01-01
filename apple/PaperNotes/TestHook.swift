@@ -2,6 +2,7 @@
 import AppKit
 import PaperKit
 import PDFKit
+import QuartzCore
 
 /// 시험에서 앱을 밖에서 부리는 통로. 디버그 빌드에서 PAPER_DIR을 준 때만 열린다.
 /// PAPER_DIR/cmd에 적힌 한 줄을 실행하고 PAPER_DIR/out에 답을 쓴다. 이때는 실제 자료를 쓰지 않는다.
@@ -234,6 +235,9 @@ import PDFKit
     case "quit": DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }; return "ok"
     case "pid": return "\(ProcessInfo.processInfo.processIdentifier)"
     case "away": NSApp.hide(nil); return "ok"
+    case "key": // 키보드처럼 앱의 이벤트 줄을 거쳐 누른다: TAB, BACKTAB, RET, ESC
+      guard let w = window("창"), let k = ["TAB": ("\t", 48, []), "BACKTAB": ("\u{19}", 48, .shift), "RET": ("\r", 36, []), "ESC": ("\u{1b}", 53, [])][a[1]] as (String, UInt16, NSEvent.ModifierFlags)? else { return "?" }
+      Self.strike(k.0, k.1, k.2, in: w); try? await Task.sleep(for: .milliseconds(350)); return "ok"
     case "chord":
       let ch = ["TAB": "\t", "RET": "\r", "ESC": "\u{1b}", "DOWN": "\u{F701}", "UP": "\u{F700}"][a[1]] ?? a[1]; var f: NSEvent.ModifierFlags = []; for c in a[2] { switch c { case "^": f.insert(.control); case "@": f.insert(.command); case "$": f.insert(.shift); case "~": f.insert(.option); default: break } }
       guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: f, timestamp: 0, windowNumber: NSApp.keyWindow?.windowNumber ?? 0, context: nil, characters: ch, charactersIgnoringModifiers: ch, isARepeat: false, keyCode: UInt16(a[3])!) else { return "?" }
@@ -297,12 +301,33 @@ import PDFKit
       guard let w = window(a[1]), let v = pdf(w.contentView), let p = v.currentPage else { return "PDF 없음" }
       let img = p.thumbnail(of: CGSize(width: 900, height: 1200), for: .cropBox); if let t = img.tiffRepresentation { try? NSBitmapImageRep(data: t)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a[2])) }
       return "표시 \(p.annotations.count { ["Highlight", "Underline"].contains($0.type ?? "") })"
+    case "keyloop": let w = window("창"); if a.count > 1 { w?.autorecalculatesKeyViewLoop = a[1] == "1" }; return "\(w?.autorecalculatesKeyViewLoop ?? false)"
+    case "idle": // 가만히 둔 동안 화면이 멈추는 시간
+      let h = Hitch(), c = Hitch.cpu(); try? await Task.sleep(for: .seconds(Double(a[1])!)); return "\(h.stop()), 한 일 \(Int((Hitch.cpu() - c) * 1000))ms"
+    case "typingin": // 커서가 놓인 글 칸의 안내말
+      guard let t = (NSApp.windows.first { $0.isVisible }?.firstResponder as? NSTextView) else { return "글 칸 아님" }; return ((t.delegate as? NSTextField)?.placeholderString ?? (t.delegate as? NSTextField)?.placeholderAttributedString?.string ?? "이름 없음")
+    case "memolag": // 칠한 곳에 메모를 쓰고 닫을 때 화면이 얼마나 멈추는지 잰다. 논문, 몇째 표시, 글
+      guard let p = find(a[1]), let d = Desk.open[p.id], let r = d.active else { return "안 열림" }; let l = r.marks.filter { $0.shape == .highlight }; guard let k = l[safe: Int(a[2])!], let w = r.view.window else { return "표시 없음 \(l.count)" }
+      r.go(k); try? await Task.sleep(for: .milliseconds(500)); r.close(); w.makeFirstResponder(r.view); try? await Task.sleep(for: .milliseconds(500)); let up = Hitch(); r.open(k, memo: true); try? await Task.sleep(for: .milliseconds(1100)); let opened = up.stop()
+      guard let t = w.firstResponder as? NSTextView, (t.delegate as? NSTextField)?.placeholderString?.contains("대목") ?? (t.string == k.memo) else { return "메모 칸이 아님 \(w.firstResponder.map { "\(type(of: $0))" } ?? "")" }; t.selectAll(nil)
+      let typed = Hitch(); for c in a[3] { t.insertText(String(c), replacementRange: t.selectedRange()); try? await Task.sleep(for: .milliseconds(60)) }; let one = typed.stop()
+      let way = a.count > 4 ? a[4] : "return", seen = Set((0..<r.count).flatMap { r.view.document?.page(at: $0)?.annotations ?? [] }.map(ObjectIdentifier.init)); try? await Task.sleep(for: .milliseconds(300))
+      let shut = Hitch(), cpu = Hitch.cpu()
+      switch way {
+      case "click": // PDF의 빈 곳을 누른다
+        for t in [NSEvent.EventType.leftMouseUp, .leftMouseDown] { if let e = NSEvent.mouseEvent(with: t, location: r.view.convert(CGPoint(x: 60, y: 120), to: nil), modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { if t == .leftMouseUp { NSApp.postEvent(e, atStart: false) } else { w.sendEvent(e) } } }
+      case "esc": t.doCommand(by: #selector(NSResponder.cancelOperation(_:)))
+      default: Self.strike("\r", 36, in: w)
+      }
+      try? await Task.sleep(for: .milliseconds(a.count > 5 ? Int(a[5])! : 2600)); return "열 때 \(opened) | 쓰는 동안 \(one) | 닫은 뒤 \(shut.stop()), 한 일 \(Int((Hitch.cpu() - cpu) * 1000))ms, 다시 그린 표시 \(Set((0..<r.count).flatMap { r.view.document?.page(at: $0)?.annotations ?? [] }.map(ObjectIdentifier.init)).subtracting(seen).count)개 | 카드 \(r.palette == nil ? "닫힘" : "열림") 저장 \(((try? store(r).marks(file: r.file.id)) ?? []).first { $0.id == k.id }?.memo == a[3])"
     case "shot":
       guard let w = window(a[1]), let v = w.contentView?.superview, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return "창 없음" }
       v.cacheDisplay(in: v.bounds, to: r); try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: a[2])); return "ok"
     default: return "모르는 명령"
     }
   }
+  private static func store(_ r: Reader) -> Store { r.store }
+  private static func strike(_ s: String, _ code: UInt16, _ mods: NSEvent.ModifierFlags = [], in w: NSWindow) { if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: s, charactersIgnoringModifiers: s, isARepeat: false, keyCode: code) { NSApp.postEvent(e, atStart: false) } }
   static var pretending = false, key: NSWindow?
   private static func pdf(_ v: NSView?) -> PDFView? { (v as? PDFView) ?? v?.subviews.lazy.compactMap { pdf($0) }.first }
   private static func find(_ title: String) -> Paper? { AppModel.shared.library.papers.first { $0.title.hasPrefix(title) } }
@@ -319,4 +344,16 @@ import PDFKit
 /// 굴린 자리를 정해 줄 수 있는 스크롤 신호
 private final class Wheel: NSEvent { nonisolated(unsafe) static var at = CGPoint.zero; override var locationInWindow: NSPoint { Self.at } }
 private extension Array { subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil } }
+/// 화면을 그리는 줄이 멈춘 시간을 잰다. 다른 줄에서 쉬지 않고 말을 걸어, 늦게 답한 만큼을 모은다.
+final class Hitch: @unchecked Sendable {
+  private let lock = NSLock(), from = CACurrentMediaTime(); private var gaps: [(at: Double, ms: Double)] = [], on = true
+  init() {
+    Thread.detachNewThread { [self] in
+      while lock.withLock({ on }) { let t = CACurrentMediaTime(), s = DispatchSemaphore(value: 0); DispatchQueue.main.async { s.signal() }; s.wait(); let ms = (CACurrentMediaTime() - t) * 1000; if ms > 12 { lock.withLock { gaps.append((t - from, ms)) } }; usleep(1500) }
+    }
+  }
+  /// 앱이 지금까지 쓴 CPU 시간(초)
+  static func cpu() -> Double { var u = rusage(); getrusage(RUSAGE_SELF, &u); return Double(u.ru_utime.tv_sec + u.ru_stime.tv_sec) + Double(u.ru_utime.tv_usec + u.ru_stime.tv_usec) / 1e6 }
+  func stop() -> String { lock.withLock { on = false; return "멈춤 모두 \(Int(gaps.reduce(0) { $0 + $1.ms }))ms, 가장 길게 \(Int(gaps.map(\.ms).max() ?? 0))ms [" + gaps.filter { $0.ms > 16 }.map { "\(String(format: "%.2f", $0.at))초 \(Int($0.ms))" }.joined(separator: ", ") + "]" } }
+}
 #endif

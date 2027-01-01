@@ -47,6 +47,8 @@ import SwiftUI
   @ObservationIgnored private var watch: Task<Void, Never>?
   @ObservationIgnored private var stock = NoteSource()
   @ObservationIgnored private var tracks: [Lang: Track] = [:]
+  /// tracks를 만든 PDF들
+  @ObservationIgnored private var tracked: [String] = []
   @ObservationIgnored private var leader: Lang?
   @ObservationIgnored private var mirroring: Task<Void, Never>?
   #if DEBUG
@@ -78,8 +80,9 @@ import SwiftUI
   func redraw() { mirror() }
   private func build() async {
     let s = stock, n = await study.note(s); if s != stock { return }
-    note = n; ready = true
-    tracks = n.texts.count > 1 ? [.en: Track(n.texts[.en]!, n.texts[.ko]!, n.pairs, from: .en), .ko: Track(n.texts[.ko]!, n.texts[.en]!, n.pairs, from: .ko)] : [:]
+    let same = ready && n.texts.keys == note.texts.keys && s.files.map(\.id) == tracked && n.pairs == note.pairs
+    note = n; ready = true; tracked = s.files.map(\.id)
+    if !same { tracks = n.texts.count > 1 ? [.en: Track(n.texts[.en]!, n.texts[.ko]!, n.pairs, from: .en), .ko: Track(n.texts[.ko]!, n.texts[.en]!, n.pairs, from: .ko)] : [:] }
     for (l, r) in readers { if let d = n.texts[l] { r.use(d.headings) } }
     mirror()
   }

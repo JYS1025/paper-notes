@@ -18,7 +18,7 @@ extension Store {
     return NoteSource(files: files, marks: try Dictionary(uniqueKeysWithValues: files.map { ($0.id, try marks(db, file: $0.id)) }), pairs: try fields(db, .pairs, paper)?["file"].flatMap(PairFile.init), past: past)
   }
   public func source(of paper: String) throws -> NoteSource { try db.read { try Self.source($0, paper) } }
-  public func observeSource(of paper: String) -> AsyncValueObservation<NoteSource> { ValueObservation.tracking { try Self.source($0, paper) }.removeDuplicates().values(in: db) }
+  public func observeSource(of paper: String) -> AsyncValueObservation<NoteSource> { ValueObservation.tracking(regions: Self.watched) { try Self.source($0, paper) }.removeDuplicates().values(in: db) }
 
   /// 이 파일의 글. 한 번 읽으면 이 기기에 저장해 두고, 나누는 규칙이 바뀌면 다시 읽는다.
   func text(of file: PaperFile, _ pdf: PDFDocument) throws -> Document {

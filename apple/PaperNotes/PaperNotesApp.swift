@@ -23,10 +23,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   /// 창을 닫아도 동기화는 이어진다. Dock 아이콘을 누르면 창이 다시 열린다.
   func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { false }
   func applicationDidFinishLaunching(_ n: Notification) {
-    NSWindow.allowsAutomaticWindowTabbing = false
+    NSWindow.allowsAutomaticWindowTabbing = false; KeyLoop.install()
     AppModel.shared.start()
     #if DEBUG
     TestHook.start()
     #endif
+  }
+}
+
+/// 글 칸에 들어가고 나올 때 macOS가 창 안의 누를 수 있는 것을 모두 위치순으로 다시 세운다. 표시와 대화가 많으면 이 일에 화면이 수백 ms 멈춘다.
+/// - Return으로 나올 때: Tab으로 옮겨 갈 차례를 정하는 일이다. Tab을 누르면 그때 다시 정하므로, 주 창에서 Return을 눌렀을 때는 건너뛴다.
+/// - 들어갈 때: 암호를 채워 줄 칸인지 둘레를 보고 짐작하는 일이다. 로그인 칸에는 쓰임새(textContentType)를 적어 두었으므로 짐작은 끈다.
+@MainActor enum KeyLoop {
+  static func install() {
+    UserDefaults.standard.register(defaults: ["NSAutoFillHeuristicControllerEnabled": false])
+    let name = #selector(NSWindow.recalculateKeyViewLoop); typealias Work = @convention(c) (NSWindow, Selector) -> Void
+    guard let m = class_getInstanceMethod(NSWindow.self, name) else { return }
+    let work = unsafeBitCast(method_getImplementation(m), to: Work.self)
+    let quick: @convention(block) (NSWindow) -> Void = { w in MainActor.assumeIsolated { if !canWait(w) { work(w, name) } } }
+    method_setImplementation(m, imp_implementationWithBlock(quick))
+  }
+  private static func canWait(_ w: NSWindow) -> Bool {
+    guard w.identifier?.rawValue.hasPrefix("library") == true, (w.firstResponder as? NSTextView)?.isFieldEditor == true, let e = NSApp.currentEvent, e.type == .keyDown else { return false }
+    return e.keyCode == 36 || e.keyCode == 76
   }
 }
