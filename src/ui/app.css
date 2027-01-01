@@ -1,6 +1,15 @@
 *{box-sizing:border-box;min-width:0}
-html,body,#root{height:100%;margin:0}
-body{font:var(--body);color:var(--label);background:var(--bg);-webkit-font-smoothing:antialiased;word-break:keep-all;overflow-wrap:anywhere;overscroll-behavior:none}
+/* 화면 고정: 페이지는 굴러가거나 커지지 않고, 안의 목록만 굴러간다. 키보드가 오르면 steady.ts가 --vh를 줄인다. */
+html,body{height:100%;margin:0;overflow:hidden;overscroll-behavior:none}
+body{position:fixed;inset:0}
+html{touch-action:pan-x pan-y;-webkit-text-size-adjust:100%}
+#root{position:fixed;inset:var(--vt,0px) 0 auto;height:var(--vh,100%)}
+/* 키보드가 오르면 남은 자리가 좁다. 아래 도구 막대가 메모를 가리지 않게 숨긴다. */
+[style*="--vh"] :is(.pal,.syncchip){display:none}
+.side .scroll,.page,.nt,.menu,.pal,.gw aside,.gw>div,.field,dialog{overscroll-behavior:contain}
+/* iOS는 16px보다 작은 글 칸을 누르면 화면을 확대한다 */
+@supports (-webkit-touch-callout:none){input,select,textarea{font-size:max(16px,1em)!important}}
+body{font:var(--body);color:var(--label);background:var(--bg);-webkit-font-smoothing:antialiased;word-break:keep-all;overflow-wrap:anywhere}
 button,input,select,textarea{font:inherit;color:inherit}
 button{background:none;border:0;padding:0;text-align:inherit;cursor:default;touch-action:manipulation}
 h1,h2,h3,h4,p{margin:0}
@@ -130,7 +139,7 @@ h1,h2,h3,h4,p{margin:0}
 .menu{position:fixed;z-index:80;min-width:210px;max-width:min(320px,92vw);max-height:70vh;overflow-y:auto;border-radius:14px;padding:5px}
 .menu button,.menu label{display:flex;align-items:center;gap:9px;width:100%;min-height:max(28px,calc(var(--hit) - 2px));padding:0 10px;border-radius:9px}.menu button:hover:enabled,.menu button:focus-visible{background:var(--blue);color:#fff;outline:0}.menu button:disabled{opacity:.4}
 .menu svg{width:15px;height:15px;flex:none}.menu hr{border:0;height:.5px;background:var(--separator);margin:5px 10px}.menu .cap2{padding:7px 10px 3px;font:var(--sub);color:var(--label2);font-weight:600}.menu .kbd{margin-left:auto;opacity:.6}
-dialog{border:0;padding:0;border-radius:20px;color:inherit;background:var(--bg);width:min(480px,calc(100vw - 32px));max-height:min(80vh,720px);box-shadow:0 0 0 .5px var(--separator),0 24px 70px #0006}dialog::backdrop{background:#00000047}
+dialog{border:0;padding:0;border-radius:20px;color:inherit;background:var(--bg);width:min(480px,calc(100vw - 32px));max-height:min(80vh,720px,calc(var(--vh,100vh) - 32px));inset:var(--vt,0px) 0 calc(100% - var(--vh,100%) - var(--vt,0px));margin:auto;overflow-y:auto;box-shadow:0 0 0 .5px var(--separator),0 24px 70px #0006}dialog::backdrop{background:#00000047}
 .sh{padding:20px}.sh h2{font:var(--title2);margin-bottom:6px}.sh .f{display:flex;justify-content:flex-end;gap:8px;margin-top:20px;flex-wrap:wrap}.sh label.t{display:block;margin:14px 0 5px;font-weight:600}.sh input.in,.sh select.in{width:100%;height:max(34px,var(--hit));border:0;border-radius:10px;background:var(--fill);padding:0 10px}
 .opt{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 0;border-bottom:.5px solid var(--separator)}.opt p{color:var(--label2);font:var(--callout);margin-top:2px}
 

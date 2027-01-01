@@ -159,8 +159,13 @@ function SelectionActions() {
 
 /** 표시 하나의 메모와 종류. 창이 닫히면 쓰던 메모를 저장한다. */
 function MarkActions({ file, onOpenNote }: { file: PdfFile; onOpenNote?: (key: string) => void }) {
-  const annotation = useAnnotation(), selected = useAnnotationState((s) => s.selected);
+  const annotation = useAnnotation(), selected = useAnnotationState((s) => s.selected), stage = useStage();
   const a = selected.length === 1 ? selected[0] : null;
+  // 키보드가 메모 카드를 가리지 않게, 표시한 자리를 남은 화면의 위쪽으로 옮긴다
+  useEffect(() => {
+    const show = () => { if (a) stage.reveal(a.page, { rect: a.rect, align: { y: 0.34 }, zoom: 'keep' }); };
+    addEventListener('keyboard', show); return () => removeEventListener('keyboard', show);
+  }, [stage, a]);
   const [text, setText] = useState(a?.contents ?? '');
   const draft = useRef({ text, saved: a?.contents ?? '', ref: a?.ref });
   draft.current.text = text;
