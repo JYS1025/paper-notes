@@ -2,6 +2,8 @@
 <h1 align="center">Paper Notes</h1>
 <p align="center">A personal app that collects your highlights and memos from research papers into one note, with the surrounding sentences kept</p>
 
+<p align="center"><a href="https://github.com/JYS1025/paper-notes/releases/latest"><b>Download for Mac</b></a> · <a href="docs/install.ko.md">한국어 설치 안내</a></p>
+
 ![The note view. Highlighted passages are grouped by section with the sentences around them, and memos sit on the right](docs/note.png)
 
 A highlighted sentence is hard to understand later when you see it on its own. Paper Notes shows each highlight with the sentences before and after it, in the order of the paper's sections. If you highlight a translated copy, the note still shows the original text.
@@ -32,7 +34,17 @@ The papers in the screenshots were written for testing.
 
 ## Install the Mac app
 
-You need macOS 15 or later and Xcode 16.3 or later. You do not need an Apple Developer account.
+You need macOS 15 or later. The download runs on both Apple silicon and Intel Macs.
+
+1. Get the `.dmg` from the [latest release](https://github.com/JYS1025/paper-notes/releases/latest), open it, and drag Paper Notes to Applications.
+2. Open the app. macOS blocks it the first time because it is not notarized: notarization requires a paid Apple Developer account, which this project does not have.
+3. Within an hour, go to System Settings > Privacy & Security, scroll down, and click **Open Anyway** next to Paper Notes. After that it opens normally.
+
+Only open a copy that you downloaded from this repository's releases. Each release lists the file's SHA-256 checksum.
+
+### Build it yourself
+
+If you would rather build from source, you need Xcode 16.3 or later, but not an Apple Developer account. An app that you build this way opens without the warning.
 
 ```bash
 git clone https://github.com/JYS1025/paper-notes.git
@@ -40,7 +52,7 @@ cd paper-notes/apple
 ./install.sh
 ```
 
-The script builds the app and puts `Paper Notes.app` in your Applications folder. The app is signed without a certificate, so it is meant to run only on the Mac that built it. See [apple/README.md](apple/README.md) (in Korean) for its structure and storage format.
+The script builds the app and puts `Paper Notes.app` in your Applications folder. `./package.sh` makes the disk image for a release. See [apple/README.md](apple/README.md) (in Korean) for the app's structure and storage format.
 
 ## Run the web app
 
